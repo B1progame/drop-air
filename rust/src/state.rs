@@ -243,6 +243,8 @@ pub struct Store {
     pub data_dir: PathBuf,
     pub upload_dir: PathBuf,
     pub device_id: String,
+    /// changes on every start; lets the window know whether to play the start-up animation
+    pub boot_id: String,
     pub recovery_secret: Mutex<String>,
     /// devices the host removed, until Drop Air quits: address -> name
     pub blocked: Mutex<HashMap<IpAddr, String>>,
@@ -321,6 +323,7 @@ impl Store {
             data_dir,
             upload_dir,
             device_id,
+            boot_id: random_hex(6),
             recovery_secret: Mutex::new(recovery_secret),
             blocked: Default::default(),
             settings: Mutex::new(settings),

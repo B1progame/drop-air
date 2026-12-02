@@ -148,6 +148,7 @@ PUBLISHING: set[str] = set()
 ASLEEP = threading.Event()  # sharing is off while the app has been in the tray too long
 UPDATE = {"running": False, "percent": 0, "message": "", "error": ""}
 
+BOOT_ID = secrets.token_hex(6)  # changes on every start
 PORT = 0  # chosen when the server starts
 PEERS = PeerDiscovery(DEVICE_ID, lambda: dict(SETTINGS))
 PAIRS = PairingRequests()
@@ -500,6 +501,7 @@ def api_state():
         "edition": "python",
         "admin": admin,
         "device_id": DEVICE_ID,
+        "boot_id": BOOT_ID,
         "device_name": SETTINGS["device_name"],
         "session_key": key,
         "seconds_remaining": remaining,

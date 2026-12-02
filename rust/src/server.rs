@@ -243,6 +243,7 @@ async fn api_state(State(app): State<App>, ConnectInfo(address): Peer, headers: 
         "edition": "rust",
         "admin": admin,
         "device_id": store.device_id,
+        "boot_id": store.boot_id,
         "device_name": settings.device_name,
         "session_key": key,
         "seconds_remaining": remaining,

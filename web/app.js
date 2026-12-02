@@ -452,9 +452,9 @@ async function refresh() {
     if (state.session_key) key = state.session_key;
     $("gate").hidden = true;
     render();
-    hideSplash();
+    settleSplash(state.boot_id);
   } catch (error) {
-    if (error.status) hideSplash();
+    if (error.status) settleSplash();
     if (error.message === "code not found") showGate(true);
     else if (error.message === "invalid session link") showGate(false);
     else if (error.message === "sharing is off") {
@@ -479,15 +479,102 @@ document.addEventListener("visibilitychange", () => {
   document.body.classList.toggle("paused", document.hidden);
   if (!document.hidden) refresh();
 });
-// Keep the start-up animation on screen long enough to be seen once.
-function hideSplash() {
-  const splash = $("splash");
-  if (!splash || splash.classList.contains("done")) return;
+/* ---------- start-up animation ---------- */
+// The same story as the HyperFrames film in brand/startup, played live as vector code:
+// the circle builds from a point at the top, the plane flies in from the left and is
+// caught, all Wi-Fi bars pop out, a highlight runs along them, then the name appears.
+const splash = $("splash");
+const splashState = { ready: false, finished: false, hidden: false };
+const E = {
+  sine: t => -(Math.cos(Math.PI * t) - 1) / 2,
+  cubic: t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  quad: t => (t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+};
+const about = (x, y, scale, move = "") => `${move} translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`;
+
+function buildSplash() {
+  const q = (selector, scope = splash) => [...scope.querySelectorAll(selector)];
+  const ring = q("#sp-ringshape"), waves = q(".w"), marks = q(".h"), letters = q("#spName span");
+  const plane = $("sp-plane"), shock = $("sp-catch"), logo = $("sp");
+  const track = [];
+  const add = (at, duration, ease, apply) => track.push({ at, duration, ease, apply });
+
+  // every move eases in and out, and the steps overlap so the whole thing flows
+  add(0, 800, E.sine, p => { logo.style.transform = `scale(${.92 + .08 * p})`; });
+  add(60, 1200, E.sine, p => ring[0].querySelectorAll("path").forEach(path => path.setAttribute("stroke-dashoffset", .985 * (1 - p))));
+  add(780, 950, E.quad, p => {
+    plane.setAttribute("transform", `translate(${-625 * (1 - p)} ${32 * (1 - p)}) rotate(${-6 * (1 - p)} 320 320)`);
+  });
+  add(780, 380, E.sine, p => { plane.style.opacity = p; });
+  add(1520, 260, E.sine, p => ring[0].setAttribute("transform", about(332, 322, 1 + .035 * p)));
+  add(1780, 360, E.sine, p => ring[0].setAttribute("transform", about(332, 322, 1.035 - .035 * p)));
+  add(1520, 220, E.sine, p => { shock.setAttribute("opacity", .55 * p); shock.setAttribute("transform", about(332, 322, 1 + .1 * p)); });
+  add(1740, 540, E.sine, p => { shock.setAttribute("opacity", .55 * (1 - p)); shock.setAttribute("transform", about(332, 322, 1.1 + .2 * p)); });
+  add(1520, 240, E.sine, p => plane.setAttribute("transform", about(320, 320, 1 + .03 * p)));
+  add(1760, 360, E.sine, p => plane.setAttribute("transform", about(320, 320, 1.03 - .03 * p)));
+  waves.forEach((wave, index) => add(1640 + index * 45, 540, E.quad, p => {
+    wave.setAttribute("transform", about(332, 322, .82 + .18 * p));
+    wave.setAttribute("opacity", p);
+  }));
+  marks.forEach((mark, index) => add(2180 + index * 30, 600, E.sine, p => {
+    mark.setAttribute("stroke-dashoffset", .16 - 1.21 * p);
+    mark.setAttribute("opacity", p < .25 ? p / .25 : p > .7 ? (1 - p) / .3 : 1);
+  }));
+  letters.forEach((letter, index) => add(2700 + index * 45, 340, E.sine, p => {
+    letter.style.opacity = p;
+    letter.style.filter = `blur(${8 * (1 - p)}px)`;
+  }));
+  const total = Math.max(...track.map(t => t.at + t.duration));
+  const paint = time => {
+    for (const t of track) t.apply(t.ease(Math.min(1, Math.max(0, (time - t.at) / t.duration))));
+  };
+  return { total, paint };
+}
+
+let splashClock = 0;
+function playSplash() {
+  if (!splash) return;
+  const show = buildSplash();
+  splash.show = show;
+  show.paint(0);
+  // ?splashFrame=<ms> freezes the animation at that moment (for screenshots and testing)
+  if (query.has("splashFrame")) { show.paint(Number(query.get("splashFrame"))); splashState.hidden = true; return; }
+  const finish = () => { cancelAnimationFrame(splashClock); show.paint(show.total); splashState.finished = true; maybeHideSplash(); };
+  splash.finish = finish;
+  if (!motion() || !query.has("desktop")) return finish(); // phones and the tray get a brief fade only
+  const started = performance.now();
+  const frame = now => {
+    const time = now - started;
+    show.paint(time);
+    if (time < show.total) splashClock = requestAnimationFrame(frame);
+    else { splashState.finished = true; maybeHideSplash(); }
+  };
+  splashClock = requestAnimationFrame(frame);
+  splash.addEventListener("click", () => { splashState.ready = true; finish(); });
+  document.addEventListener("keydown", () => { splashState.ready = true; finish(); }, { once: true });
+}
+
+function maybeHideSplash() {
+  if (!splash || splashState.hidden || !splashState.ready || !splashState.finished) return;
+  splashState.hidden = true;
+  // a short hold on the finished logo, then fade out
   setTimeout(() => {
     splash.classList.add("done");
-    setTimeout(() => splash.remove(), 600);
-  }, Math.max(0, (motion() ? 1100 : 0) - performance.now()));
+    setTimeout(() => splash.remove(), 500);
+  }, query.has("desktop") && motion() ? 350 : 120);
 }
+
+// Called with the first answer from the app. Reopening the window from the tray (same
+// app run) skips the full animation; only a fresh start plays it.
+function settleSplash(bootId) {
+  if (!splash || splashState.ready) return;
+  let seen = "";
+  try { seen = localStorage.getItem("dropAirBoot") || ""; localStorage.setItem("dropAirBoot", bootId || ""); } catch (_) {}
+  splashState.ready = true;
+  if (bootId && bootId === seen) splash.finish?.();
+  maybeHideSplash();
+}
+playSplash();
 window.dropAirResume = refresh;
 
 /* ---------- sending ---------- */

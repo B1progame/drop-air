@@ -35,18 +35,13 @@ button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--blue-light);outline-offset:2px}
 
 /* ---------- start-up ---------- */
-.splash{position:fixed;inset:0;z-index:20;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);transition:opacity .45s var(--ease),visibility .45s}
+.splash{position:fixed;inset:0;z-index:20;display:grid;place-content:center;justify-items:center;gap:6px;background:var(--bg);cursor:pointer;transition:opacity .4s var(--ease),visibility .4s}
 .splash.done{opacity:0;visibility:hidden}
-.splash-mark{position:relative;width:96px;height:96px}
-.splash-mark img{position:relative;width:96px;height:96px;border-radius:24px;animation:fly-in .8s var(--spring) both}
-.splash-mark i{position:absolute;inset:0;border:2px solid var(--blue);border-radius:30px;opacity:0;animation:splash-ring 1.4s var(--ease) infinite}
-.splash-mark i+i{animation-delay:.5s}
-.splash strong{font-size:22px;letter-spacing:-.02em;animation:rise .5s .25s var(--ease) both}
-.splash-bar{width:140px;height:3px;border-radius:2px;background:var(--raised-2);overflow:hidden}
-.splash-bar i{display:block;width:50%;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--blue),var(--blue-light));animation:slide 1s ease-in-out infinite}
-@keyframes fly-in{from{opacity:0;transform:translate(-90px,70px) rotate(-30deg) scale(.5)}}
-@keyframes splash-ring{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
-@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(200%)}}
+.splash svg{width:min(250px,56vw);height:auto;overflow:visible}
+.splash svg g,.splash svg circle{transform-box:view-box}
+.splash-name{display:flex;height:42px;font-size:34px;font-weight:750;letter-spacing:-.035em;color:var(--ink);white-space:pre}
+.splash-name span{display:inline-block;opacity:0}
+/* ---------- /start-up ---------- */
 
 /* ---------- header ---------- */
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1120px;margin:0 auto;padding:16px 20px 12px;padding-top:max(16px,env(safe-area-inset-top))}
@@ -291,4 +286,4 @@ dialog .toast{position:sticky;display:block;margin:12px auto 0}
   .drawer{border-radius:0;border:0}
   .field input,.composer textarea{font-size:16px}
 }
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.splash.done{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.splash.done{display:none}.splash-name span{opacity:1}}

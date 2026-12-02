@@ -9,14 +9,79 @@
 <link rel="icon" href="/assets/logo.png">
 <link rel="stylesheet" href="/assets/app.css">
 <script>
-  try { const t = localStorage.getItem("dropAirTheme"); if (t === "light") document.documentElement.dataset.theme = t; } catch (_) {}
+  try { const q = new URLSearchParams(location.search).get("theme"); const t = q || localStorage.getItem("dropAirTheme"); if (t === "light") document.documentElement.dataset.theme = t; } catch (_) {}
 </script>
 </head>
 <body>
 <div class="splash" id="splash" aria-hidden="true">
-  <div class="splash-mark"><i></i><i></i><img src="/assets/logo.png" alt=""></div>
-  <strong>Drop Air</strong>
-  <div class="splash-bar"><i></i></div>
+  <svg id="sp" viewBox="0 0 640 640" role="img" aria-label="Drop Air">
+      <defs>
+    <linearGradient id="sp-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101827"/><stop offset=".55" stop-color="#090d16"/><stop offset="1" stop-color="#0a1426"/>
+    </linearGradient>
+    <linearGradient id="sp-edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b4d0ff" stop-opacity=".5"/><stop offset=".5" stop-color="#5d86d6" stop-opacity=".12"/><stop offset="1" stop-color="#2f7bff" stop-opacity=".75"/>
+    </linearGradient>
+    <linearGradient id="sp-ring" gradientUnits="userSpaceOnUse" x1="330" y1="130" x2="150" y2="300">
+      <stop offset="0" stop-color="#e6edff" stop-opacity=".9"/><stop offset="1" stop-color="#9fb2e6" stop-opacity=".62"/>
+    </linearGradient>
+    <linearGradient id="sp-wave" gradientUnits="userSpaceOnUse" x1="150" y1="260" x2="310" y2="110">
+      <stop offset="0" stop-color="#2b82ff"/><stop offset="1" stop-color="#5fc4ff"/>
+    </linearGradient>
+    <linearGradient id="sp-wing" gradientUnits="userSpaceOnUse" x1="555" y1="168" x2="165" y2="345">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#d5e6ff"/><stop offset="1" stop-color="#8aa7e2"/>
+    </linearGradient>
+    <linearGradient id="sp-fold" gradientUnits="userSpaceOnUse" x1="470" y1="200" x2="300" y2="410">
+      <stop offset="0" stop-color="#1fa4ff"/><stop offset=".55" stop-color="#0654f0"/><stop offset="1" stop-color="#0a35c9"/>
+    </linearGradient>
+    <linearGradient id="sp-foldglow" gradientUnits="userSpaceOnUse" x1="240" y1="362" x2="330" y2="402">
+      <stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#00c8ff"/>
+    </linearGradient>
+    <linearGradient id="sp-right" gradientUnits="userSpaceOnUse" x1="540" y1="190" x2="400" y2="480">
+      <stop offset="0" stop-color="#f0f7ff"/><stop offset=".5" stop-color="#a9cbff"/><stop offset="1" stop-color="#3d9bff"/>
+    </linearGradient>
+    <linearGradient id="sp-tail" gradientUnits="userSpaceOnUse" x1="270" y1="370" x2="285" y2="485">
+      <stop offset="0" stop-color="#0233c8"/><stop offset="1" stop-color="#16a0ff"/>
+    </linearGradient>
+    <radialGradient id="sp-sheen" cx=".3" cy=".15" r=".9">
+      <stop offset="0" stop-color="#6f95e8" stop-opacity=".16"/><stop offset=".6" stop-color="#2b4a96" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sp-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="sp-hair" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.6"/></filter>
+    <filter id="sp-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+      <g id="sp-tile"><rect x="45" y="45" width="550" height="542" rx="132" fill="url(#sp-tile)"/>
+      <rect x="45" y="45" width="550" height="542" rx="132" fill="url(#sp-sheen)"/>
+      <rect x="47" y="47" width="546" height="538" rx="130" fill="none" stroke="url(#sp-edge)" stroke-width="4"/></g>
+      <g id="sp-ringshape">
+    <path pathLength="1" stroke-dasharray="1 2" stroke-dashoffset="0" d="M341.7 137.3A185.0 185.0 0 1 1 155.7 266.1" fill="none" stroke="#7f9cf0" stroke-opacity=".35" stroke-width="30" stroke-linecap="round" filter="url(#sp-soft)"/>
+    <path pathLength="1" stroke-dasharray="1 2" stroke-dashoffset="0" d="M341.7 137.3A185.0 185.0 0 1 1 155.7 266.1" fill="none" stroke="url(#sp-ring)" stroke-width="26" stroke-linecap="round"/>
+  </g>
+      <g id="sp-waves" fill="none" stroke="url(#sp-wave)" stroke-linecap="round">
+    <path class="w" d="M243.4 255.2A111.0 111.0 0 0 1 297.7 216.4" stroke-width="30"/>
+    <path class="w" d="M190.7 246.9A160.0 160.0 0 0 1 304.2 164.4" stroke-width="33"/>
+    <path class="w" d="M138.1 231.6A214.0 214.0 0 0 1 317.1 108.5" stroke-width="35"/>
+  </g>
+      <g id="sp-hi" fill="none" stroke="#f2faff" stroke-linecap="round"><path class="h" pathLength="1" d="M243.4 255.2A111.0 111.0 0 0 1 297.7 216.4" stroke-width="16" stroke-dasharray="0.16 3" stroke-dashoffset="0.16" opacity="0"/><path class="h" pathLength="1" d="M190.7 246.9A160.0 160.0 0 0 1 304.2 164.4" stroke-width="19" stroke-dasharray="0.16 3" stroke-dashoffset="0.16" opacity="0"/><path class="h" pathLength="1" d="M138.1 231.6A214.0 214.0 0 0 1 317.1 108.5" stroke-width="21" stroke-dasharray="0.16 3" stroke-dashoffset="0.16" opacity="0"/></g>
+      <circle id="sp-catch" cx="332" cy="322" r="185" fill="none" stroke="#bcd8ff" stroke-width="5" opacity="0"/>
+      <g id="sp-plane" stroke-linejoin="round" stroke-linecap="round">
+    <polygon points="238,364 270,480 326,408" fill="#1c6dff" filter="url(#sp-glow)" opacity=".75"/>
+    <polygon points="170,336 552,172 324,405 436,481 270,480" fill="#2a78ff" filter="url(#sp-glow)" opacity=".42"/>
+    <polygon id="sp-tailshape" points="240,367 268,478 322,411" fill="url(#sp-tail)" stroke="url(#sp-tail)" stroke-width="22"/>
+    <path d="M232 372L262 478" stroke="#a6ecff" stroke-width="4" stroke-opacity=".9" filter="url(#sp-hair)" fill="none"/>
+    <polygon id="sp-foldshape" points="243,361 551,174 324,402" fill="url(#sp-fold)" stroke="url(#sp-fold)" stroke-width="14"/>
+    <path d="M246 363L322 399" stroke="url(#sp-foldglow)" stroke-width="16" filter="url(#sp-hair)" fill="none"/>
+    <polygon id="sp-wingshape" points="170,336 548,176 244,359" fill="url(#sp-wing)" stroke="url(#sp-wing)" stroke-width="20" opacity=".97"/>
+    <polygon id="sp-rightshape" points="548,176 326,404 436,478" fill="url(#sp-right)" stroke="url(#sp-right)" stroke-width="20" opacity=".96"/>
+    <path d="M177 331L551 170" stroke="#ffffff" stroke-width="5" stroke-opacity=".85" filter="url(#sp-hair)" fill="none"/>
+    <path d="M240 360L549 176" stroke="#ffffff" stroke-width="4" stroke-opacity=".75" filter="url(#sp-hair)" fill="none"/>
+    <path d="M551 176L326 404" stroke="#ffffff" stroke-width="5" stroke-opacity=".9" filter="url(#sp-hair)" fill="none"/>
+    <path d="M548 190L444 470" stroke="#ffffff" stroke-width="4" stroke-opacity=".45" filter="url(#sp-hair)" fill="none"/>
+    <path d="M336 414L428 474" stroke="#ffffff" stroke-width="4" stroke-opacity=".55" filter="url(#sp-hair)" fill="none"/>
+  </g>
+
+  </svg>
+  <div class="splash-name" id="spName"><span>D</span><span>r</span><span>o</span><span>p</span><span>&nbsp;</span><span>A</span><span>i</span><span>r</span></div>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0 5 5m-5-5-5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>

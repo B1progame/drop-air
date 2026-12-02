@@ -179,7 +179,9 @@ fn main() {
 
     if headless {
         let runtime = serve(store.clone(), Ui(None)).expect("could not start the local server");
-        discovery::start(store.clone());
+        if std::env::var_os("DROP_AIR_NO_DISCOVERY").is_none() {
+            discovery::start(store.clone());
+        }
         println!("Drop Air {} on {}", state::VERSION, store.local_url());
         println!("{}", store.public_url());
         runtime.block_on(std::future::pending::<()>());
