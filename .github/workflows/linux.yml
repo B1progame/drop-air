@@ -1,0 +1,57 @@
+name: Linux build
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Unit tests
+        working-directory: rust
+        run: cargo test --release
+      - name: Build
+        working-directory: rust
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
+        run: cargo build --release
+      - name: Headless API test
+        run: |
+          python3 -m pip --version
+          python3 tools/test_api.py rust "$PWD/rust/target/release/DropAir"
+      - name: Package
+        run: |
+          version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          out="DropAir-linux-x86_64-$version"
+          mkdir "$out"
+          cp rust/target/release/DropAir "$out/"
+          cp linux/install.sh linux/uninstall.sh linux/drop-air.desktop linux/drop-air.png "$out/"
+          cp LICENSE "$out/" 2>/dev/null || true
+          chmod +x "$out/DropAir" "$out/install.sh" "$out/uninstall.sh"
+          tar -czf "$out.tar.gz" "$out"
+          sha256sum "$out.tar.gz" | tee "$out.tar.gz.sha256"
+          echo "ARCHIVE=$out.tar.gz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drop-air-linux
+          path: |
+            DropAir-linux-x86_64-*.tar.gz
+            DropAir-linux-x86_64-*.tar.gz.sha256
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "$ARCHIVE" "$ARCHIVE.sha256" --clobber

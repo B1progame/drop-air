@@ -27,7 +27,10 @@ fn newest(releases: &Value, current: &str) -> Option<Release> {
         .filter_map(|r| {
             let version = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
             let asset = r["assets"].as_array()?.iter().find(|a| {
-                a["name"].as_str().is_some_and(|n| n.to_lowercase().ends_with(".exe") && n.to_lowercase().contains("setup"))
+                a["name"].as_str().is_some_and(|n| {
+                    let n = n.to_lowercase();
+                    if cfg!(windows) { n.ends_with(".exe") && n.contains("setup") } else { n.contains("linux") && n.ends_with(".tar.gz") }
+                })
             })?;
             let url = asset["browser_download_url"].as_str()?.to_string();
             if !url.starts_with("https://github.com/B1progame/drop-air/") {
@@ -54,6 +57,11 @@ pub fn check() -> Result<Option<Release>, String> {
 
 fn download_and_run(store: &Store) -> Result<(), String> {
     let release = check()?.ok_or("No update available.")?;
+    if cfg!(not(windows)) {
+        // Linux has no installer: open the release page, where the new archive is.
+        let page = format!("https://github.com/B1progame/drop-air/releases/tag/{}", release.version);
+        return crate::open_with_system(&page).map_err(|e| e.to_string());
+    }
     let folder = std::env::temp_dir().join("drop-air-update");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let target = folder.join(&release.name);

@@ -5,7 +5,7 @@
 <h1 align="center">Drop Air</h1>
 
 <p align="center">
-  Send files and text between your Windows PC and any phone, tablet or computer on your Wi-Fi.<br>
+  Send files and text between your Windows or Linux PC and any phone, tablet or computer on your Wi-Fi.<br>
   No cloud. No account. Nothing to install on the phone.
 </p>
 
@@ -13,6 +13,7 @@
   <a href="https://github.com/B1progame/drop-air/releases"><img alt="Download" src="https://img.shields.io/badge/Download-Releases-3d8bfd?style=flat-square&labelColor=121316"></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2.x-7cc8ff?style=flat-square&labelColor=121316">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-7cc8ff?style=flat-square&labelColor=121316">
+  <img alt="Linux x86-64" src="https://img.shields.io/badge/Linux-x86--64-7cc8ff?style=flat-square&labelColor=121316">
   <img alt="About 9 MB installed" src="https://img.shields.io/badge/Installed-about%209%20MB-7cc8ff?style=flat-square&labelColor=121316">
 </p>
 
@@ -75,6 +76,19 @@ Both need Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows 
   <img src="docs/installer-welcome.png" alt="The Drop Air installer" width="460">
 </p>
 
+### Linux
+
+Download `DropAir-linux-x86_64-<version>.tar.gz` from the release, then:
+
+```sh
+tar xzf DropAir-linux-x86_64-*.tar.gz && cd DropAir-linux-x86_64-*
+./install.sh        # installs for your user into ~/.local, no root needed
+```
+
+It needs WebKitGTK, GTK 3 and an app-indicator library for the tray icon. On Debian and Ubuntu:
+`sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`.
+Run `./uninstall.sh` to remove it. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`). The Linux edition does not update itself; the Update button opens the release page.
+
 If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks its own random port (20000 to 48999) on first start and keeps it. Set the `PORT` environment variable to choose one yourself.
 
 ## Good to know
@@ -82,7 +96,7 @@ If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks 
 - **Use it on networks you trust.** Traffic is plain HTTP. Links carry a session key that changes every 5 minutes and on every start, and you can add an access code in Settings. The code is part of the QR link, so it keeps out people who do not have the link, not people who can scan your QR code.
 - **A private send is hidden, not encrypted.** Other devices do not see it in their lists.
 - **Host controls only work on the host PC**, and not from other websites open in its browser.
-- **Shared files and text are deleted** when Drop Air quits, and by default after 10 minutes. Data lives in `%LOCALAPPDATA%\DropAir` (or `data\` next to the program in the portable ZIP).
+- **Shared files and text are deleted** when Drop Air quits, and by default after 10 minutes. Data lives in `%LOCALAPPDATA%\DropAir` on Windows and `~/.local/share/DropAir` on Linux (or `data\` next to the program in the portable ZIP).
 
 ## Build from source
 

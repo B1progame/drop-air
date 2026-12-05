@@ -594,14 +594,19 @@ async fn save_to_downloads(State(app): State<App>, ConnectInfo(address): Peer, h
 
 async fn reveal(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     require_admin(address, &headers)?;
-    std::process::Command::new("explorer").arg(&app.store.upload_dir).spawn().map_err(|e| fail(500, e.to_string()))?;
+    crate::open_with_system(&app.store.upload_dir.to_string_lossy()).map_err(|e| fail(500, e.to_string()))?;
     Ok(ok())
 }
 
 async fn firewall(ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     require_admin(address, &headers)?;
-    std::process::Command::new("control.exe").arg("firewall.cpl").spawn().map_err(|_| fail(500, "Windows Firewall settings could not be opened."))?;
-    Ok(ok())
+    #[cfg(windows)]
+    {
+        std::process::Command::new("control.exe").arg("firewall.cpl").spawn().map_err(|_| fail(500, "Windows Firewall settings could not be opened."))?;
+        Ok(ok())
+    }
+    #[cfg(not(windows))]
+    Err(fail(400, "Open your firewall settings (for example ufw or firewalld) and allow the Drop Air port on your local network."))
 }
 
 async fn cleanup(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap, body: Bytes) -> Result<Json<Value>, ApiError> {
