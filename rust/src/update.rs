@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn python_releases_are_never_offered_to_rust() {
-        let asset = |v: &str| json!([{ "name": format!("DropAir-Setup-{v}.exe"), "size": 1,
+        let asset = |v: &str| json!([{ "name": if cfg!(windows) { format!("DropAir-Setup-{v}.exe") } else { format!("DropAir-linux-x86_64-{v}.tar.gz") }, "size": 1,
             "browser_download_url": format!("https://github.com/B1progame/drop-air/releases/download/{v}/x.exe") }]);
         let releases = json!([
             { "tag_name": "1.9.0", "assets": asset("1.9.0") },
