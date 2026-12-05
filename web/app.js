@@ -127,19 +127,41 @@ function iconButton(name, label, onclick, extra = "") {
   return button;
 }
 
+// Phones reach Drop Air over plain http, where navigator.clipboard does not exist, so copying
+// uses a real text field that is selected the way iOS and Android both accept.
+function copyWithField(text) {
+  const area = el("textarea", { value: text, readOnly: true });
+  area.setAttribute("aria-hidden", "true");
+  area.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;padding:0;border:0;opacity:0;font-size:16px;z-index:-1";
+  (document.querySelector("dialog[open]") || document.body).append(area);
+  area.focus({ preventScroll: true });
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) {}
+  area.remove();
+  return ok;
+}
+// Last resort: show the text selected so a long press can copy it.
+function copyByHand(text) {
+  const dialog = el("dialog", { className: "copy-dialog" });
+  const area = el("textarea", { value: text, readOnly: true, rows: 5 });
+  area.style.cssText = "width:100%;font-size:16px;border-radius:12px;padding:10px;background:var(--raised);color:var(--ink);border:1px solid var(--line)";
+  const close = el("button", { className: "btn primary", type: "button", onclick: () => { dialog.close(); dialog.remove(); } }, "Done");
+  dialog.append(el("div", { className: "dialog-head" }, el("h2", {}, "Copy this")), el("p", { className: "muted" }, "Press and hold the text, then choose Copy."), area, el("div", { className: "row" }, close));
+  document.body.append(dialog);
+  dialog.showModal();
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+}
 async function copy(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch (_) {
-    // Plain HTTP on the LAN has no clipboard API, so fall back to a hidden field.
-    const area = el("textarea", { value: text, className: "sr" });
-    (document.querySelector("dialog[open]") || document.body).append(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    if (!ok) return toast("Select the text and copy it manually");
+  // Everything that needs the tap's permission happens before the first await.
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return toast("Copied"); } catch (_) {}
   }
-  toast("Copied");
+  if (copyWithField(text)) return toast("Copied");
+  copyByHand(text);
 }
 
 /* ---------- rendering ---------- */
@@ -535,7 +557,7 @@ function playSplash() {
   if (query.has("splashFrame")) { show.paint(Number(query.get("splashFrame"))); splashState.hidden = true; return; }
   const finish = () => { cancelAnimationFrame(splashClock); show.paint(show.total); splashState.finished = true; maybeHideSplash(); };
   splash.finish = finish;
-  if (!motion() || !query.has("desktop")) return finish(); // phones and the tray get a brief fade only
+  if (!motion()) return finish(); // reduced motion: no animation
   const started = performance.now();
   const frame = now => {
     const time = now - started;
@@ -555,7 +577,7 @@ function maybeHideSplash() {
   setTimeout(() => {
     splash.classList.add("done");
     setTimeout(() => splash.remove(), 500);
-  }, query.has("desktop") && motion() ? 350 : 120);
+  }, motion() ? 350 : 120);
 }
 
 // Called with the first answer from the app. Reopening the window from the tray (same
@@ -816,19 +838,34 @@ document.addEventListener("paste", event => {
     closeDialog($("pasteDialog"));
   }
 });
-// Some phone browsers insert the picture instead of handing it to the paste event.
-$("pasteBox").addEventListener("input", async () => {
+// Some phone browsers insert the picture instead of handing it to the paste event, and
+// keyboard clipboard suggestions (Gboard, iOS) insert text without any paste event.
+const pasteText = () => $("pasteBox").innerText.replace(/ /g, " ");
+async function takePasteBox() {
   const image = $("pasteBox").querySelector("img");
-  if (!image) return;
-  try {
-    const blob = await (await fetch(image.src)).blob();
-    send([named(new File([blob], "image.png", { type: blob.type }))]);
+  if (image) {
+    try {
+      const blob = await (await fetch(image.src)).blob();
+      send([named(new File([blob], "image.png", { type: blob.type }))]);
+      closeDialog($("pasteDialog"));
+    } catch (_) { toast("This picture could not be read. Use Choose files."); }
+  } else if (pasteText().trim()) {
+    sendText(pasteText()).catch(report);
     closeDialog($("pasteDialog"));
-  } catch (_) { toast("This picture could not be read. Use Choose files."); }
+  }
   $("pasteBox").replaceChildren();
+  $("pasteSend").hidden = true;
+}
+$("pasteBox").addEventListener("input", event => {
+  if ($("pasteBox").querySelector("img")) return takePasteBox();
+  const pasted = event.inputType === "insertFromPaste" || (event.data && event.data.length > 1 && !event.isComposing);
+  if (pasted) return takePasteBox();
+  $("pasteSend").hidden = !pasteText().trim();
 });
+$("pasteSend").onclick = takePasteBox;
 function openPasteBox() {
   $("pasteBox").replaceChildren();
+  $("pasteSend").hidden = true;
   $("pasteDialog").showModal();
   $("pasteBox").focus();
 }
