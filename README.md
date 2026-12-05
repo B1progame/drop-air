@@ -114,4 +114,4 @@ Environment variables: `PORT`, `DROP_AIR_DATA_DIR`, `DROP_AIR_CODE`, `DROP_AIR_A
 
 ## Brand
 
-`brand/logo.svg` is the logo as a vector, redrawn from the original artwork. `brand/dropair-startup.mp4` is the start-up film, built with [HyperFrames](https://hyperframes.heygen.com): open `brand/startup` in it to edit. The same sequence runs live inside the app when it starts.
+`brand/logo.svg` is the logo as a vector: a Wi-Fi symbol that sends off a folded paper plane. `brand/dropair-startup.mp4` is the start-up film, built with [HyperFrames](https://hyperframes.heygen.com): open `brand/startup` in it to edit. The same sequence runs live inside the app when it starts.

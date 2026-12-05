@@ -481,46 +481,40 @@ document.addEventListener("visibilitychange", () => {
 });
 /* ---------- start-up animation ---------- */
 // The same story as the HyperFrames film in brand/startup, played live as vector code:
-// the circle builds from a point at the top, the plane flies in from the left and is
-// caught, all Wi-Fi bars pop out, a highlight runs along them, then the name appears.
+// the Wi-Fi dot appears, the bars draw outward, the paper plane lifts out and glides up
+// to its place, then the name appears.
 const splash = $("splash");
 const splashState = { ready: false, finished: false, hidden: false };
 const E = {
   sine: t => -(Math.cos(Math.PI * t) - 1) / 2,
   cubic: t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
   quad: t => (t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+  out2: t => 1 - Math.pow(1 - t, 2),
+  back: t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2),
 };
 const about = (x, y, scale, move = "") => `${move} translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`;
 
 function buildSplash() {
   const q = (selector, scope = splash) => [...scope.querySelectorAll(selector)];
-  const ring = q("#sp-ringshape"), waves = q(".w"), marks = q(".h"), letters = q("#spName span");
-  const plane = $("sp-plane"), shock = $("sp-catch"), logo = $("sp");
+  const bars = q(".bar"), letters = q("#spName span");
+  const plane = $("sp-plane"), dot = $("sp-dot"), tile = $("sp-tile"), logo = $("sp");
   const track = [];
   const add = (at, duration, ease, apply) => track.push({ at, duration, ease, apply });
 
   // every move eases in and out, and the steps overlap so the whole thing flows
-  add(0, 800, E.sine, p => { logo.style.transform = `scale(${.92 + .08 * p})`; });
-  add(60, 1200, E.sine, p => ring[0].querySelectorAll("path").forEach(path => path.setAttribute("stroke-dashoffset", .985 * (1 - p))));
-  add(780, 950, E.quad, p => {
-    plane.setAttribute("transform", `translate(${-625 * (1 - p)} ${32 * (1 - p)}) rotate(${-6 * (1 - p)} 320 320)`);
-  });
-  add(780, 380, E.sine, p => { plane.style.opacity = p; });
-  add(1520, 260, E.sine, p => ring[0].setAttribute("transform", about(332, 322, 1 + .035 * p)));
-  add(1780, 360, E.sine, p => ring[0].setAttribute("transform", about(332, 322, 1.035 - .035 * p)));
-  add(1520, 220, E.sine, p => { shock.setAttribute("opacity", .55 * p); shock.setAttribute("transform", about(332, 322, 1 + .1 * p)); });
-  add(1740, 540, E.sine, p => { shock.setAttribute("opacity", .55 * (1 - p)); shock.setAttribute("transform", about(332, 322, 1.1 + .2 * p)); });
-  add(1520, 240, E.sine, p => plane.setAttribute("transform", about(320, 320, 1 + .03 * p)));
-  add(1760, 360, E.sine, p => plane.setAttribute("transform", about(320, 320, 1.03 - .03 * p)));
-  waves.forEach((wave, index) => add(1640 + index * 45, 540, E.quad, p => {
-    wave.setAttribute("transform", about(332, 322, .82 + .18 * p));
-    wave.setAttribute("opacity", p);
-  }));
-  marks.forEach((mark, index) => add(2180 + index * 30, 600, E.sine, p => {
-    mark.setAttribute("stroke-dashoffset", .16 - 1.21 * p);
-    mark.setAttribute("opacity", p < .25 ? p / .25 : p > .7 ? (1 - p) / .3 : 1);
-  }));
-  letters.forEach((letter, index) => add(2700 + index * 45, 340, E.sine, p => {
+  add(0, 800, E.sine, p => { logo.style.transform = `scale(${.94 + .06 * p})`; tile.setAttribute("opacity", p); });
+  add(300, 520, E.back, p => dot.setAttribute("transform", about(170, 350, p)));
+  bars.forEach((bar, index) => add(620 + index * 160, 760, E.sine, p => bar.setAttribute("stroke-dashoffset", 1 - p)));
+  const fly = { x: -150, y: 150, s: .2, r: 18, b: 0 };
+  const place = () => plane.setAttribute("transform", `translate(${fly.x} ${fly.y + fly.b}) ${about(390, 160, fly.s)} rotate(${fly.r} 390 160)`);
+  // x, y, scale and bank ease differently: the plane climbs first, then curves into place
+  add(1300, 1500, E.sine, p => { fly.x = -150 * (1 - p); place(); });
+  add(1300, 1500, E.out2, p => { fly.y = 150 * (1 - p); fly.s = .2 + .8 * p; place(); });
+  add(1300, 1000, E.sine, p => { fly.r = 18 - 23 * p; place(); });
+  add(2300, 500, E.sine, p => { fly.r = -5 + 5 * p; place(); });
+  add(1300, 300, E.sine, p => { plane.style.opacity = p; });
+  bars.forEach((bar, index) => add(1500 + index * 80, 420, E.sine, p => bar.setAttribute("opacity", 1 - .45 * Math.sin(Math.PI * p))));
+  letters.forEach((letter, index) => add(2300 + index * 45, 360, E.sine, p => {
     letter.style.opacity = p;
     letter.style.filter = `blur(${8 * (1 - p)}px)`;
   }));
