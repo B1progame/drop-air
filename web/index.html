@@ -119,13 +119,15 @@
       <div class="to" id="toBar" role="group" aria-label="Send to"></div>
         <div class="drop" id="drop">
         <span class="drop-icon"><svg><use href="#i-upload"/></svg></span>
-        <p class="drop-title">Drop files here</p>
+        <p class="drop-title">Drop files or folders here</p>
         <p class="muted" id="targetLabel">Everyone connected can download them</p>
         <div class="row">
           <button class="btn primary" id="pickBtn">Choose files</button>
+          <button class="btn" id="pickFolderBtn">Choose folder</button>
           <button class="btn" id="pasteBtn"><svg><use href="#i-paste"/></svg>Paste</button>
         </div>
         <input type="file" id="picker" multiple hidden>
+        <input type="file" id="folderPicker" webkitdirectory multiple hidden>
       </div>
       <ul class="list" id="queue" aria-live="polite"></ul>
       <form class="composer" id="textForm">

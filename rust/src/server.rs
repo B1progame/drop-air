@@ -112,8 +112,8 @@ pub fn router(app: App) -> Router {
         .route("/qr.svg", get(qr))
         .route("/api/state", get(api_state))
         .route("/api/upload", post(upload))
-        .route("/files/{name}", get(download))
-        .route("/api/files/{name}", delete(delete_file))
+        .route("/files/{*name}", get(download))
+        .route("/api/files/{*name}", delete(delete_file))
         .route("/api/text", post(add_text))
         .route("/api/text/{id}", delete(delete_text))
         .route("/api/settings", post(save_settings))
@@ -122,7 +122,7 @@ pub fn router(app: App) -> Router {
         .route("/api/discovery/{device}/pair", post(relay_pair))
         .route("/api/discovery/{device}/pair/{id}", get(relay_status))
         .route("/api/admin/pair/{id}", post(pair_decide))
-        .route("/api/admin/save/{name}", post(save_to_downloads))
+        .route("/api/admin/save/{*name}", post(save_to_downloads))
         .route("/api/admin/kick/{id}", post(kick))
         .route("/api/admin/unblock", post(unblock))
         .route("/api/admin/untrust", post(untrust))
@@ -290,7 +290,7 @@ async fn upload(
     if header_str(&headers, "content-length").parse::<u64>().is_ok_and(|n| n > limit) {
         return Err(too_large());
     }
-    let name = safe_file_name(query.get("name").filter(|n| !n.is_empty()).ok_or_else(|| fail(400, "missing file"))?);
+    let name = safe_rel_path(query.get("name").filter(|n| !n.is_empty()).ok_or_else(|| fail(400, "missing file"))?);
     let disk = |error: std::io::Error| fail(500, format!("Could not save upload: {error}"));
 
     let staging = Staging(store.upload_dir.join(format!("{STAGING_PREFIX}staging-{}", random_hex(8))));
@@ -315,6 +315,9 @@ async fn upload(
     let stored = loop {
         let candidate = numbered_name(&name, index);
         let target = store.upload_dir.join(&candidate);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(disk)?;
+        }
         match std::fs::hard_link(&staging.0, &target) {
             Ok(()) => break candidate,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => index += 1,
@@ -366,7 +369,7 @@ async fn download(
     let mut builder = Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", encode(&name)));
+        .header(header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", encode(name.rsplit('/').next().unwrap_or(&name))));
     let mut length = size;
     match parse_range(header_str(&headers, "range"), size) {
         Some(Ok((start, end))) => {
@@ -576,6 +579,9 @@ async fn save_to_downloads(State(app): State<App>, ConnectInfo(address): Peer, h
         let mut index = 0;
         loop {
             let candidate = numbered_name(&name, index);
+            if let Some(parent) = folder.join(&candidate).parent() {
+                std::fs::create_dir_all(parent)?;
+            }
             match std::fs::OpenOptions::new().write(true).create_new(true).open(folder.join(&candidate)) {
                 Ok(_) => {
                     std::fs::copy(&source, folder.join(&candidate))?;

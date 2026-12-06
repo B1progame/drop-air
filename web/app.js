@@ -217,7 +217,7 @@ function renderRadar() {
       event.preventDefault();
       event.stopPropagation();
       node.classList.remove("over");
-      send([...event.dataTransfer.files], [device]);
+      filesFromDrop(event.dataTransfer).then(files => send(files, [device]));
     };
     return node;
   }));
@@ -304,7 +304,8 @@ function recipients(to) {
   return namesOf([...new Set(names)].map(name => ({ name })));
 }
 
-const fileUrl = file => `/files/${encodeURIComponent(file.name)}?${authQuery()}`;
+const pathPart = name => name.split("/").map(encodeURIComponent).join("/");
+const fileUrl = file => `/files/${pathPart(file.name)}?${authQuery()}`;
 
 // Pictures show themselves; everything else gets an icon for its type.
 function fileBadge(file) {
@@ -333,7 +334,7 @@ function fileRow(file) {
   let get;
   if (state.admin) {
     get = iconButton("download", `Save ${file.name} to Downloads`, () =>
-      api(`/api/admin/save/${encodeURIComponent(file.name)}`, { method: "POST" })
+      api(`/api/admin/save/${pathPart(file.name)}`, { method: "POST" })
         .then(result => toast(`Saved to Downloads as ${result.filename}`)).catch(report));
   } else {
     get = el("a", { className: "icon accent", href: url, download: file.name, title: `Download ${file.name}`,
@@ -346,7 +347,7 @@ function fileRow(file) {
       el("span", { className: "sub", textContent: `${human(file.size)} · ${ago(file.modified)}${who}` })),
     el("div", { className: "actions" }, file.mine ? null : get,
       file.mine ? null : iconButton("copy", "Copy download link", () => copy(new URL(url, state.public_url).href), "copy-link"),
-      trash(`Delete ${file.name}`, `/api/files/${encodeURIComponent(file.name)}`)));
+      trash(`Delete ${file.name}`, `/api/files/${pathPart(file.name)}`)));
   return markNew(row, seen.files, `${file.name}|${file.modified}`, file);
 }
 
@@ -641,6 +642,43 @@ async function routes(to) {
   return list;
 }
 
+// What another PC accepts. Asking first avoids sending gigabytes only to be turned away
+// (the browser then just sees a dropped connection and cannot read the reason).
+async function peerLimit(peer) {
+  if (peer.limit !== undefined) return peer.limit;
+  try {
+    const params = new URLSearchParams({ k: peer.key });
+    if (peer.code) params.set("code", peer.code);
+    const answer = await (await fetch(`${peer.origin}/api/state?${params}`)).json();
+    peer.limit = answer.limit_bytes ? { bytes: answer.limit_bytes, label: answer.limit_label } : null;
+  } catch (_) { peer.limit = null; }
+  return peer.limit;
+}
+
+// Files from a dropped or chosen folder carry their path inside it (Photos/trip/a.jpg).
+const relName = file => file.relPath || file.webkitRelativePath || file.name;
+async function filesFromDrop(data) {
+  // The entries must be taken synchronously; the drop data is gone after the first await.
+  const entries = [...(data.items || [])].map(item => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some(entry => entry.isDirectory)) return [...data.files];
+  const found = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      file.relPath = path + entry.name;
+      found.push(file);
+      return;
+    }
+    const reader = entry.createReader();
+    for (let batch = await new Promise((ok, bad) => reader.readEntries(ok, bad)); batch.length; batch = await new Promise((ok, bad) => reader.readEntries(ok, bad))) {
+      for (const child of batch) await walk(child, `${path}${entry.name}/`);
+    }
+  };
+  for (const entry of entries) await walk(entry, "");
+  if (!found.length) toast("That folder is empty");
+  return found;
+}
+
 async function send(files, to = targets) {
   if (!files.length || !state) return;
   const tooBig = files.find(file => file.size > state.limit_bytes);
@@ -649,12 +687,17 @@ async function send(files, to = targets) {
   if (!wanted.length) return;
   launch(wanted.flatMap(route => route.devices));
   for (const route of wanted) {
+    const limit = route.peer ? await peerLimit(route.peer) : null;
     for (const file of files) {
+      if (limit && file.size > limit.bytes) {
+        toast(`${namesOf(route.devices)} accepts files up to ${limit.label}. ${file.name} is ${human(file.size)}. Raise "Largest file" in its settings.`);
+        continue;
+      }
       const job = { file, route, xhr: null, done: false };
       job.sub = el("span", { className: "sub", textContent: `Waiting · ${human(file.size)}` });
       job.fill = el("i");
       job.row = el("li", { className: "item enter" }, el("span", { className: "type" }, icon(typeIcon(file.name))),
-        el("div", { className: "meta" }, el("span", { className: "name", textContent: file.name }), job.sub, el("div", { className: "bar" }, job.fill)),
+        el("div", { className: "meta" }, el("span", { className: "name", textContent: relName(file) }), job.sub, el("div", { className: "bar" }, job.fill)),
         iconButton("x", `Cancel ${file.name}`, () => { job.cancelled = true; job.xhr ? job.xhr.abort() : finish(job, "Cancelled", "bad"); }, "del"));
       $("queue").append(job.row);
       queue.push(job);
@@ -742,7 +785,7 @@ function upload(job) {
   const { file, route } = job;
   const { peer, devices } = route;
   const xhr = job.xhr = new XMLHttpRequest();
-  const params = new URLSearchParams({ name: file.name, from: clientId });
+  const params = new URLSearchParams({ name: relName(file), from: clientId });
   if (route.ids) params.set("to", route.ids);
   if (peer) { params.set("k", peer.key); if (peer.code) params.set("code", peer.code); }
   xhr.open("POST", `${peer ? peer.origin : ""}/api/upload?${params}`);
@@ -767,7 +810,7 @@ function upload(job) {
     if (xhr.status >= 200 && xhr.status < 300) finish(job, devices.length ? `Sent to ${namesOf(devices)}` : "Sent to everyone", "good");
     else {
       if (peer) peerLinks.delete(devices[0].id);
-      finish(job, job.cancelled ? "Cancelled" : data.error === "missing file" ? `${namesOf(devices)} runs an older Drop Air` : data.error || "Upload failed", "bad");
+      finish(job, job.cancelled ? "Cancelled" : data.error === "missing file" ? `${namesOf(devices)} runs an older Drop Air` : data.error || (peer ? `Connection to ${namesOf(devices)} was lost. Check its largest-file setting and free disk space.` : "Upload failed"), "bad");
     }
     pump();
     refresh();
@@ -779,6 +822,13 @@ function upload(job) {
 
 $("pickBtn").onclick = () => { pickTarget = null; $("picker").click(); };
 $("picker").onclick = () => { $("picker").value = ""; };
+$("pickFolderBtn").onclick = () => { pickTarget = null; $("folderPicker").click(); };
+$("folderPicker").onclick = () => { $("folderPicker").value = ""; };
+$("folderPicker").onchange = () => {
+  const files = [...$("folderPicker").files];
+  if (!files.length) return toast("That folder is empty");
+  send(files, targets);
+};
 $("picker").onchange = () => { send([...$("picker").files], pickTarget || targets); pickTarget = null; };
 
 const drop = $("drop");
@@ -790,7 +840,7 @@ window.addEventListener("drop", event => {
   event.preventDefault();
   depth = 0;
   drop.classList.remove("over");
-  send([...event.dataTransfer.files]);
+  filesFromDrop(event.dataTransfer).then(files => send(files));
 });
 
 // Text and pasted text go where "Send to" says, like files.

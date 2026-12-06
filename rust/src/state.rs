@@ -83,14 +83,25 @@ pub fn safe_file_name(raw: &str) -> String {
     if name.is_empty() { format!("file_{}", now()) } else { name }
 }
 
-/// `report.pdf`, then `report_1.pdf`, `report_2.pdf`, ...
+/// A file name or a relative path from a dropped folder (`Photos/trip/a.jpg`). Every part is
+/// cleaned like a file name; `..`, empty parts and absolute paths cannot get out of the folder.
+pub fn safe_rel_path(raw: &str) -> String {
+    let parts: Vec<String> = raw.split(['/', '\\']).filter(|p| !p.is_empty() && *p != "." && *p != "..").take(12).map(safe_file_name).collect();
+    if parts.is_empty() { safe_file_name("") } else { parts.join("/") }
+}
+
+/// `report.pdf`, then `report_1.pdf`, `report_2.pdf`, ... (only the file part of a path is numbered)
 pub fn numbered_name(name: &str, index: u32) -> String {
     if index == 0 {
         return name.to_string();
     }
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => format!("{}_{index}{}", &name[..dot], &name[dot..]),
-        _ => format!("{name}_{index}"),
+    let (dir, file) = match name.rfind('/') {
+        Some(slash) => (&name[..=slash], &name[slash + 1..]),
+        None => ("", name),
+    };
+    match file.rfind('.') {
+        Some(dot) if dot > 0 => format!("{dir}{}_{index}{}", &file[..dot], &file[dot..]),
+        _ => format!("{dir}{file}_{index}"),
     }
 }
 
@@ -434,28 +445,39 @@ impl Store {
     pub fn files(&self) -> Vec<FileEntry> {
         let publishing = lock(&self.publishing).clone();
         let routes = lock(&self.routes).clone();
-        let Ok(entries) = std::fs::read_dir(&self.upload_dir) else { return Vec::new() };
-        let mut files: Vec<(SystemTime, FileEntry)> = entries
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().into_string().ok()?;
-                if name.starts_with(STAGING_PREFIX) || publishing.contains(&name) {
-                    return None;
+        let mut found: Vec<(SystemTime, FileEntry)> = Vec::new();
+        let mut folders = vec![(self.upload_dir.clone(), String::new())];
+        while let Some((folder, prefix)) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            for entry in entries.flatten() {
+                let Ok(leaf) = entry.file_name().into_string() else { continue };
+                if leaf.starts_with(STAGING_PREFIX) {
+                    continue;
                 }
-                let meta = entry.metadata().ok().filter(|m| m.is_file())?;
-                let modified = meta.modified().ok()?;
+                let name = format!("{prefix}{leaf}");
+                let Ok(meta) = entry.metadata() else { continue };
+                if meta.is_dir() {
+                    if !std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.file_type().is_symlink()) {
+                        folders.push((entry.path(), format!("{name}/")));
+                    }
+                    continue;
+                }
+                if !meta.is_file() || publishing.contains(&name) {
+                    continue;
+                }
+                let Ok(modified) = meta.modified() else { continue };
+                let Ok(seconds) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs()) else { continue };
                 let Route { to, from, from_name } = routes.get(&name).cloned().unwrap_or_default();
-                let seconds = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
-                Some((modified, FileEntry { name, size: meta.len(), modified: seconds, to, from, from_name }))
-            })
-            .collect();
-        files.sort_by(|a, b| b.0.cmp(&a.0));
-        files.into_iter().map(|(_, f)| f).collect()
+                found.push((modified, FileEntry { name, size: meta.len(), modified: seconds, to, from, from_name }));
+            }
+        }
+        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found.into_iter().map(|(_, f)| f).collect()
     }
 
-    /// Path of an existing shared file; rejects anything that is not a plain file name.
+    /// Path of an existing shared file; every part of the name must be a plain file name.
     pub fn file_path(&self, name: &str) -> Option<PathBuf> {
-        if name.is_empty() || name.contains(['/', '\\', ':']) || name == ".." || name.starts_with(STAGING_PREFIX) {
+        if name.is_empty() || name.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(['\\', ':']) || p.starts_with(STAGING_PREFIX)) {
             return None;
         }
         let path = self.upload_dir.join(name);
@@ -464,17 +486,32 @@ impl Store {
     }
 
     pub fn delete_file(&self, name: &str) -> bool {
-        let removed = self.file_path(name).is_some_and(|path| std::fs::remove_file(path).is_ok());
+        let Some(path) = self.file_path(name) else { return false };
+        let removed = std::fs::remove_file(&path).is_ok();
         if removed {
             lock(&self.routes).remove(name);
+            // a dropped folder disappears with its last file
+            let mut folder = path.parent().map(Path::to_path_buf);
+            while let Some(dir) = folder.filter(|d| *d != self.upload_dir && d.starts_with(&self.upload_dir)) {
+                if std::fs::remove_dir(&dir).is_err() {
+                    break;
+                }
+                folder = dir.parent().map(Path::to_path_buf);
+            }
         }
         removed
     }
 
     pub fn clear_uploads(&self) -> usize {
-        let Ok(entries) = std::fs::read_dir(&self.upload_dir) else { return 0 };
+        let count = self.files().len();
         lock(&self.routes).clear();
-        entries.flatten().filter(|e| std::fs::remove_file(e.path()).is_ok()).count()
+        if let Ok(entries) = std::fs::read_dir(&self.upload_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            }
+        }
+        count
     }
 
     fn save_texts(&self, texts: &[TextItem]) {
@@ -705,6 +742,15 @@ pub fn lan_ip() -> Ipv4Addr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_paths_stay_inside_the_upload_folder() {
+        assert_eq!(safe_rel_path("RomFS/sub/a.bin"), "RomFS/sub/a.bin");
+        assert_eq!(safe_rel_path("../../x/./y\\z.txt"), "x/y/z.txt");
+        assert_eq!(safe_rel_path("/etc/passwd"), "etc/passwd");
+        assert_eq!(numbered_name("Photos/my.dir/a", 2), "Photos/my.dir/a_2");
+        assert_eq!(numbered_name("Photos/a.jpg", 1), "Photos/a_1.jpg");
+    }
 
     #[test]
     fn file_names_cannot_escape_the_upload_folder() {

@@ -101,7 +101,12 @@ try:
         status, _, _ = call("GET", f"/files/{bad}?k={key}", host=LAN)
         check(f"traversal blocked: {bad}", status == 404, status)
     status, _, body = call("POST", f"/api/upload?name={quote('..%/..' + chr(92) + 'evil.txt')}&k={key}", b"x", host=LAN)
-    check("upload path is flattened", json.loads(body)["filename"] == "evil.txt", body)
+    stored = json.loads(body)["filename"]
+    check("upload path cannot climb out of the folder", ".." not in stored.split("/") and not stored.startswith("/") and stored.endswith("evil.txt"), body)
+    status, _, body = call("POST", f"/api/upload?name={quote('Photos/trip/a.jpg')}&k={key}", b"x", host=LAN)
+    check("folder uploads keep their structure", json.loads(body)["filename"] == "Photos/trip/a.jpg", body)
+    status, _, body = call("GET", f"/files/{quote('Photos/trip/a.jpg')}?k={key}", host=LAN)
+    check("a file in a folder downloads", status == 200 and body == b"x", status)
 
     call("POST", f"/api/upload?name=private.txt&to=phone2&from=pc&k={key}", b"secret", host=LAN)
     seen = lambda client: [f["name"] for f in json.loads(call("GET", f"/api/state?k={key}&client_id={client}&name={client}", host=LAN)[2])["files"]]
