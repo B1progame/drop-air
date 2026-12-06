@@ -788,12 +788,26 @@ async function packFolders(files) {
   }
   for (const [top, list] of folders) {
     const total = list.reduce((sum, file) => sum + file.size, 0);
-    let done = 0, shown = 0;
-    toast(`Zipping ${top} (${list.length} files, ${human(total)})…`);
-    loose.push(await zipFolder(top, list, count => {
-      done += count;
-      if (done - shown > Math.max(total / 20, 64 * 1024 * 1024)) { shown = done; toast(`Zipping ${top}… ${Math.round(done * 100 / total)}%`); }
-    }));
+    let done = 0, drawn = 0;
+    const sub = el("span", { className: "sub", textContent: `Zipping ${list.length} files · ${human(total)}` });
+    const fill = el("i");
+    const row = el("li", { className: "item enter" }, el("span", { className: "type" }, icon("folder")),
+      el("div", { className: "meta" }, el("span", { className: "name", textContent: `${top}.zip` }), sub, el("div", { className: "bar" }, fill)));
+    $("queue").append(row);
+    try {
+      loose.push(await zipFolder(top, list, count => {
+        done += count;
+        const now = performance.now();
+        if (now - drawn < 80 && done < total) return;
+        drawn = now;
+        fill.style.transform = `scaleX(${total ? done / total : 1})`;
+        sub.textContent = `Zipping ${Math.round(total ? done * 100 / total : 100)}% · ${human(done)} of ${human(total)}`;
+      }));
+    } finally {
+      fill.style.transform = "scaleX(1)";
+      row.classList.add("leave");
+      setTimeout(() => row.remove(), 300);
+    }
   }
   return loose;
 }

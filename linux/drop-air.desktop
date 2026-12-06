@@ -7,3 +7,12 @@ Icon=drop-air
 Terminal=false
 Categories=Network;FileTransfer;
 StartupWMClass=DropAir
+Actions=Window;Headless;
+
+[Desktop Action Window]
+Name=Open Drop Air window
+Exec=DROPAIR_EXEC --window
+
+[Desktop Action Headless]
+Name=Start server only (no window)
+Exec=DROPAIR_EXEC --headless
