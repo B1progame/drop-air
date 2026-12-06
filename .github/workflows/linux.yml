@@ -80,8 +80,13 @@ jobs:
           cp rust/target/release/DropAir "$stage/"
           cp linux/drop-air.png "$stage/icon.png"
           cp linux/flatpak/*.desktop linux/flatpak/*.xml "$stage/"
-          # libraries the GNOME runtime does not have (tray icon and keyboard helpers)
-          ldd rust/target/release/DropAir | awk '/=>/ {print $3}' | grep -E 'ayatana|dbusmenu|libxdo|indicator' | while read -r lib; do cp -L "$lib" "$stage/libs/"; done
+          # libraries the GNOME runtime does not have. The tray library is loaded at run time, so
+          # ldd does not list it: copy it and its helpers by name.
+          for pattern in libayatana-appindicator3.so.1 libayatana-indicator3.so.7 libayatana-ido3-0.4.so.0 libdbusmenu-glib.so.4 libdbusmenu-gtk3.so.4 libxdo.so.3; do
+            path=$(ls /usr/lib/x86_64-linux-gnu/$pattern 2>/dev/null | head -1)
+            test -n "$path" || { echo "missing $pattern"; exit 1; }
+            cp -L "$path" "$stage/libs/"
+          done
           ls "$stage/libs"
           sed -i "s|<release version=\"[^\"]*\"|<release version=\"$version\"|" "$stage/io.github.B1progame.DropAir.metainfo.xml"
           cd linux/flatpak
