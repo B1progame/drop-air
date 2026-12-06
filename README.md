@@ -81,6 +81,8 @@ Both need Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows 
 Pick one of the two files from the release:
 
 - **`DropAir-linux-x86_64-<version>.deb`** (Debian, Ubuntu, Mint, Pop!_OS): double-click it, or `sudo apt install ./DropAir-linux-x86_64-*.deb`. It adds Drop Air to your app menu and installs the libraries it needs.
+- **`DropAir-linux-x86_64-<version>.flatpak`** (Bazzite, Steam Deck, Fedora Atomic, and any system with Flatpak): install it for your user with
+  `flatpak install --user ./DropAir-linux-x86_64-*.flatpak`. Do not double-click it in the software store: that tries a system-wide install and fails with "ConfigureRemote not allowed for user".
 - **`DropAir-linux-x86_64-<version>.tar.gz`** (any distribution): `tar xzf` it and run `./install.sh`. It installs for your user into `~/.local`, with a menu entry, and needs no root. It needs WebKitGTK, GTK 3 and an app-indicator library (on Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`). `./uninstall.sh` removes it.
 
 Drop Air updates itself: the Update button downloads the new version, checks its checksum, replaces the program and restarts it. A `.deb` install asks for your password through the system dialog (pkexec) to install the new package. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`).

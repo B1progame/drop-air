@@ -387,7 +387,7 @@ async fn pack_bundle(store: Arc<Store>, folder: PathBuf, top: String, archive_na
             } else {
                 writer.set_content_methods(vec![Lzma2Options::from_level(3).into()]);
             }
-            writer.push_source_path(&source, |_| true).map_err(|e| e.to_string())?;
+            writer.push_source_path(&folder, |_| true).map_err(|e| e.to_string())?;
             writer.finish().map_err(|e| e.to_string())?;
             Ok(())
         })();
@@ -667,23 +667,32 @@ async fn unpack_archive(ConnectInfo(address): Peer, headers: HeaderMap, body: By
         if !archive.is_file() {
             return Err("The saved file is gone.".into());
         }
-        let stem = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".7z").trim_end_matches(".7Z").to_string();
-        let mut index = 0;
-        let target = loop {
-            let name = if index == 0 { stem.clone() } else { format!("{stem}_{index}") };
-            let path = folder.join(&name);
-            if !path.exists() {
-                break path;
-            }
-            index += 1;
-        };
-        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-        if let Err(error) = sevenz_rust2::decompress_file(&archive, &target) {
-            let _ = std::fs::remove_dir_all(&target);
+        // Unpack aside first, then move the folders in, so an existing folder is never mixed into.
+        let temp = folder.join(format!("{STAGING_PREFIX}unpack-{}", random_hex(8)));
+        std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        if let Err(error) = sevenz_rust2::decompress_file(&archive, &temp) {
+            let _ = std::fs::remove_dir_all(&temp);
             return Err(error.to_string());
         }
+        let mut first = String::new();
+        for entry in std::fs::read_dir(&temp).map_err(|e| e.to_string())?.flatten() {
+            let leaf = entry.file_name().to_string_lossy().to_string();
+            let mut index = 0;
+            let name = loop {
+                let candidate = numbered_name(&leaf, index);
+                if !folder.join(&candidate).exists() {
+                    break candidate;
+                }
+                index += 1;
+            };
+            std::fs::rename(entry.path(), folder.join(&name)).map_err(|e| e.to_string())?;
+            if first.is_empty() {
+                first = name;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&temp);
         let _ = std::fs::remove_file(&archive);
-        Ok(target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+        Ok(first)
     })
     .await
     .map_err(|e| fail(500, e.to_string()))?

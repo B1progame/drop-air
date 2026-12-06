@@ -123,7 +123,7 @@ try:
         check("the .7z is saved to Downloads", status == 200 and (downloads / saved).is_file(), body)
         status, _, body = call("POST", "/api/admin/unpack", {"file": saved})
         folder = downloads / json.loads(body).get("folder", "?")
-        check("unpacking restores the folder", status == 200 and (folder / "readme.txt").read_bytes() == b"hello"
+        check("unpacking restores the same folder structure", status == 200 and folder.name == "Proj" and (folder / "readme.txt").read_bytes() == b"hello"
               and (folder / "src/a.bin").read_bytes() == parts["Proj/src/a.bin"] and (folder / "src/deep/b.txt").read_bytes() == b"deep", body)
         check("the .7z is removed after unpacking", not (downloads / saved).exists())
 

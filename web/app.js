@@ -92,7 +92,7 @@ function confirmBox(title, text, yes) {
 // A folder arrives as one .7z. After saving it, ask whether to unpack it into a folder.
 async function offerUnpack(saved) {
   const stem = saved.replace(/\.7z$/i, "");
-  if (!await confirmBox("Unpack this folder?", `${saved} is a packed folder. Unpack it to a folder named ${stem} in Downloads? The .7z file is removed afterwards.`, "Unpack")) return;
+  if (!await confirmBox("Unpack this folder?", `${saved} is a packed folder. Unpack it into your Downloads folder with the same folder structure (${stem})? The .7z file is removed afterwards.`, "Unpack")) return;
   toast("Unpacking…");
   api("/api/admin/unpack", { method: "POST", body: { file: saved } })
     .then(result => toast(`Unpacked to Downloads/${result.folder}`)).catch(report);
