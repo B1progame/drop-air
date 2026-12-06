@@ -69,6 +69,35 @@ jobs:
           dpkg-deb --info "DropAir-linux-x86_64-$version.deb"
           sha256sum "DropAir-linux-x86_64-$version.deb" > "DropAir-linux-x86_64-$version.deb.sha256"
           echo "DEB=DropAir-linux-x86_64-$version.deb" >> "$GITHUB_ENV"
+      - name: Flatpak bundle
+        run: |
+          version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//47 org.gnome.Sdk//47
+          stage=linux/flatpak/stage
+          rm -rf "$stage"; mkdir -p "$stage/libs"
+          cp rust/target/release/DropAir "$stage/"
+          cp linux/drop-air.png "$stage/icon.png"
+          cp linux/flatpak/*.desktop linux/flatpak/*.xml "$stage/"
+          # libraries the GNOME runtime does not have (tray icon and keyboard helpers)
+          ldd rust/target/release/DropAir | awk '/=>/ {print $3}' | grep -E 'ayatana|dbusmenu|libxdo|indicator' | while read -r lib; do cp -L "$lib" "$stage/libs/"; done
+          ls "$stage/libs"
+          sed -i "s|<release version=\"[^\"]*\"|<release version=\"$version\"|" "$stage/io.github.B1progame.DropAir.metainfo.xml"
+          cd linux/flatpak
+          flatpak-builder --user --force-clean --repo=repo build-dir io.github.B1progame.DropAir.yml
+          flatpak build-bundle repo "../../DropAir-linux-x86_64-$version.flatpak" io.github.B1progame.DropAir
+          cd ../..
+          flatpak install --user -y "./DropAir-linux-x86_64-$version.flatpak"
+          sha256sum "DropAir-linux-x86_64-$version.flatpak" > "DropAir-linux-x86_64-$version.flatpak.sha256"
+          echo "FLATPAK=DropAir-linux-x86_64-$version.flatpak" >> "$GITHUB_ENV"
+      - name: Flatpak smoke test
+        run: |
+          flatpak run --env=PORT=8780 --env=DROP_AIR_NO_DISCOVERY=1 io.github.B1progame.DropAir --headless > flatpak.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8780/api/state > state.json && break; sleep 1; done
+          cat flatpak.log
+          python3 -c "import json;d=json.load(open('state.json'));print('flatpak app answers, version', d.get('version') or d.get('app_version') or 'ok')"
+          flatpak run --command=sh io.github.B1progame.DropAir -c 'ldconfig -p | grep -E "webkit2gtk-4.1|gtk-3|ayatana" ; ldd /app/bin/DropAir | grep "not found" || echo "all libraries found"'
       - name: Install the .deb and start it
         run: |
           sudo apt-get install -y "./$DEB"
@@ -83,8 +112,10 @@ jobs:
             DropAir-linux-x86_64-*.tar.gz.sha256
             DropAir-linux-x86_64-*.deb
             DropAir-linux-x86_64-*.deb.sha256
+            DropAir-linux-x86_64-*.flatpak
+            DropAir-linux-x86_64-*.flatpak.sha256
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$ARCHIVE" "$ARCHIVE.sha256" "$DEB" "$DEB.sha256" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "$ARCHIVE" "$ARCHIVE.sha256" "$DEB" "$DEB.sha256" "$FLATPAK" "$FLATPAK.sha256" --clobber

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Drop Air
+Comment=Send files and text across your Wi-Fi. No cloud.
+Exec=DropAir
+Icon=io.github.B1progame.DropAir
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=DropAir

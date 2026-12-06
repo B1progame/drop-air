@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.B1progame.DropAir</id>
+  <name>Drop Air</name>
+  <summary>Send files and text across your Wi-Fi. No cloud.</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>Drop Air shares files, folders and text between the computers and phones on your local network. Nothing leaves your Wi-Fi.</p>
+  </description>
+  <launchable type="desktop-id">io.github.B1progame.DropAir.desktop</launchable>
+  <url type="homepage">https://github.com/B1progame/drop-air</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="2.0.12" date="2026-12-06"/></releases>
+</component>

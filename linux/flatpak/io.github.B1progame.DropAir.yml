@@ -1,0 +1,28 @@
+app-id: io.github.B1progame.DropAir
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: DropAir
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=xdg-download
+  # the tray icon
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: dropair
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 DropAir /app/bin/DropAir
+      - install -d /app/lib
+      - cp -a libs/. /app/lib/
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/io.github.B1progame.DropAir.png
+      - install -Dm644 io.github.B1progame.DropAir.desktop /app/share/applications/io.github.B1progame.DropAir.desktop
+      - install -Dm644 io.github.B1progame.DropAir.metainfo.xml /app/share/metainfo/io.github.B1progame.DropAir.metainfo.xml
+    sources:
+      - type: dir
+        path: stage
