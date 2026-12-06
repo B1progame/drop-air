@@ -690,7 +690,7 @@ async function send(files, to = targets) {
     const limit = route.peer ? await peerLimit(route.peer) : null;
     for (const file of files) {
       if (limit && file.size > limit.bytes) {
-        toast(`${namesOf(route.devices)} accepts files up to ${limit.label}. ${file.name} is ${human(file.size)}. Raise "Largest file" in its settings.`);
+        toast(`${file.name} is ${human(file.size)}, but ${namesOf(route.devices)} only accepts files up to ${limit.label}. On that PC open Settings, then Sharing, then Largest file, and pick a bigger size. Your own setting does not matter here.`);
         continue;
       }
       const job = { file, route, xhr: null, done: false };
