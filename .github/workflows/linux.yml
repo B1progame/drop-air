@@ -110,7 +110,10 @@ jobs:
           port=$1; shift
           "$@" > "gui-$port.log" 2>&1 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:$port/api/state >/dev/null && break; sleep 1; done
-          sleep 10
+          sleep 6
+          ps -eo pid,comm,args | grep -iE "webkit|DropAir" | grep -v grep | cut -c1-160 > "procs-$port.txt" || true
+          ss -tn "( sport = :$port or dport = :$port )" >> "procs-$port.txt" 2>&1 || true
+          sleep 6
           curl -s http://127.0.0.1:$port/api/state | python3 -c "import sys,json;d=json.load(sys.stdin);print('pages seen by the server:', len(d.get('devices', [])), 'clients:', len(d.get('clients', [])))" > "pages-$port.txt" 2>&1 || true
           import -window root "gui-$port.png" || true
           xwininfo -root -tree > "windows-$port.txt" || true
@@ -123,7 +126,7 @@ jobs:
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash gui-test.sh 8783 env WEBKIT_DISABLE_COMPOSITING_MODE=1 PORT=8783 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/plain3 "$PWD/rust/target/release/DropAir" || true
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash gui-test.sh 8784 env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe PORT=8784 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/plain4 "$PWD/rust/target/release/DropAir" || true
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash gui-test.sh 8781 flatpak run --no-documents-portal --env=PORT=8781 --env=DROP_AIR_NO_DISCOVERY=1 io.github.B1progame.DropAir || true
-          for f in pages-*.txt gui-*.log; do echo "== $f"; cat $f || true; done
+          for f in procs-*.txt pages-*.txt gui-*.log; do echo "== $f"; cat $f || true; done
           for f in windows-8782.txt windows-8781.txt; do echo "== $f"; grep -i "drop" $f || echo "no Drop Air window"; done
       - uses: actions/upload-artifact@v4
         if: always()
@@ -132,6 +135,7 @@ jobs:
           path: |
             gui-*.png
             pages-*.txt
+            procs-*.txt
             gui-*.log
             windows-*.txt
       - name: Install the .deb and start it
