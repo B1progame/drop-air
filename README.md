@@ -91,6 +91,7 @@ If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks 
 
 ## Good to know
 
+- **Folders** are zipped on the sending side and travel as one `.zip` with the folder structure inside. After you save it on the receiving PC, Drop Air asks whether to unpack it. A phone's or another PC's browser just gets the `.zip`.
 - **Use it on networks you trust.** Traffic is plain HTTP. Links carry a session key that changes every 5 minutes and on every start, and you can add an access code in Settings. The code is part of the QR link, so it keeps out people who do not have the link, not people who can scan your QR code.
 - **A private send is hidden, not encrypted.** Other devices do not see it in their lists.
 - **Host controls only work on the host PC**, and not from other websites open in its browser.
