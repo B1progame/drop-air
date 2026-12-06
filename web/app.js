@@ -89,6 +89,15 @@ function confirmBox(title, text, yes) {
   return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true }));
 }
 
+// A folder arrives as one .7z. After saving it, ask whether to unpack it into a folder.
+async function offerUnpack(saved) {
+  const stem = saved.replace(/\.7z$/i, "");
+  if (!await confirmBox("Unpack this folder?", `${saved} is a packed folder. Unpack it to a folder named ${stem} in Downloads? The .7z file is removed afterwards.`, "Unpack")) return;
+  toast("Unpacking…");
+  api("/api/admin/unpack", { method: "POST", body: { file: saved } })
+    .then(result => toast(`Unpacked to Downloads/${result.folder}`)).catch(report);
+}
+
 function human(bytes) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
@@ -335,7 +344,10 @@ function fileRow(file) {
   if (state.admin) {
     get = iconButton("download", `Save ${file.name} to Downloads`, () =>
       api(`/api/admin/save/${pathPart(file.name)}`, { method: "POST" })
-        .then(result => toast(`Saved to Downloads as ${result.filename}`)).catch(report));
+        .then(result => {
+          toast(`Saved to Downloads as ${result.filename}`);
+          if (/\.7z$/i.test(result.filename)) offerUnpack(result.filename);
+        }).catch(report));
   } else {
     get = el("a", { className: "icon accent", href: url, download: file.name, title: `Download ${file.name}`,
       onclick: () => toast(`Downloading ${file.name}. Check your browser's downloads.`) }, icon("download"));
@@ -688,12 +700,21 @@ async function send(files, to = targets) {
   launch(wanted.flatMap(route => route.devices));
   for (const route of wanted) {
     const limit = route.peer ? await peerLimit(route.peer) : null;
+    // A folder goes over as its files and the receiving PC packs them into one .7z.
+    const folders = new Map();
+    for (const file of files) {
+      const path = relName(file);
+      if (!path.includes("/")) continue;
+      const top = path.split("/")[0];
+      if (!folders.has(top)) folders.set(top, { id: [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""), count: 0 });
+      folders.get(top).count++;
+    }
     for (const file of files) {
       if (limit && file.size > limit.bytes) {
         toast(`${file.name} is ${human(file.size)}, but ${namesOf(route.devices)} only accepts files up to ${limit.label}. On that PC open Settings, then Sharing, then Largest file, and pick a bigger size. Your own setting does not matter here.`);
         continue;
       }
-      const job = { file, route, xhr: null, done: false };
+      const job = { file, route, xhr: null, done: false, bundle: folders.get(relName(file).split("/")[0]) };
       job.sub = el("span", { className: "sub", textContent: `Waiting · ${human(file.size)}` });
       job.fill = el("i");
       job.row = el("li", { className: "item enter" }, el("span", { className: "type" }, icon(typeIcon(file.name))),
@@ -787,6 +808,7 @@ function upload(job) {
   const xhr = job.xhr = new XMLHttpRequest();
   const params = new URLSearchParams({ name: relName(file), from: clientId });
   if (route.ids) params.set("to", route.ids);
+  if (job.bundle) { params.set("bundle", job.bundle.id); params.set("count", job.bundle.count); }
   if (peer) { params.set("k", peer.key); if (peer.code) params.set("code", peer.code); }
   xhr.open("POST", `${peer ? peer.origin : ""}/api/upload?${params}`);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -807,7 +829,10 @@ function upload(job) {
     active--;
     let data = {};
     try { data = JSON.parse(xhr.responseText); } catch (_) {}
-    if (xhr.status >= 200 && xhr.status < 300) finish(job, devices.length ? `Sent to ${namesOf(devices)}` : "Sent to everyone", "good");
+    if (xhr.status >= 200 && xhr.status < 300) {
+      const where = devices.length ? namesOf(devices) : "everyone";
+      finish(job, data.filename && job.bundle ? `Folder sent to ${where} as ${data.filename}` : `Sent to ${where}`, "good");
+    }
     else {
       if (peer) peerLinks.delete(devices[0].id);
       finish(job, job.cancelled ? "Cancelled" : data.error === "missing file" ? `${namesOf(devices)} runs an older Drop Air` : data.error || (peer ? `Connection to ${namesOf(devices)} was lost. Check its largest-file setting and free disk space.` : "Upload failed"), "bad");

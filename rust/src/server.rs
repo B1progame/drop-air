@@ -123,6 +123,7 @@ pub fn router(app: App) -> Router {
         .route("/api/discovery/{device}/pair/{id}", get(relay_status))
         .route("/api/admin/pair/{id}", post(pair_decide))
         .route("/api/admin/save/{*name}", post(save_to_downloads))
+        .route("/api/admin/unpack", post(unpack_archive))
         .route("/api/admin/kick/{id}", post(kick))
         .route("/api/admin/unblock", post(unblock))
         .route("/api/admin/untrust", post(untrust))
@@ -309,26 +310,58 @@ async fn upload(
     writer.flush().await.map_err(disk)?;
     drop(writer);
 
-    // Publish under the first free name. A hard link appears atomically and
-    // avoids copying the data a second time; other file systems get a rename.
-    let mut index = 0;
-    let stored = loop {
-        let candidate = numbered_name(&name, index);
-        let target = store.upload_dir.join(&candidate);
+    // A folder arrives as many files and is packed into one .7z when the last one is in.
+    let bundle: String = query.get("bundle").map(|v| v.chars().filter(char::is_ascii_alphanumeric).take(32).collect()).unwrap_or_default();
+    let count = query.get("count").and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+    let (stored, size) = if !bundle.is_empty() && count > 0 {
+        let folder = store.upload_dir.join(format!("{STAGING_PREFIX}bundle-{bundle}"));
+        let target = folder.join(&name);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
         }
-        match std::fs::hard_link(&staging.0, &target) {
-            Ok(()) => break candidate,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => index += 1,
-            Err(_) if !target.exists() => {
-                std::fs::rename(&staging.0, &target).map_err(disk)?;
-                break candidate;
+        std::fs::rename(&staging.0, &target).map_err(disk)?;
+        drop(staging);
+        let received = {
+            let mut bundles = lock(&store.bundles);
+            let seen = bundles.entry(bundle.clone()).or_insert(0);
+            *seen += 1;
+            let received = *seen;
+            if received >= count {
+                bundles.remove(&bundle);
             }
-            Err(_) => index += 1,
+            received
+        };
+        if received < count {
+            return Ok(Json(json!({ "ok": true, "filename": "", "size": size, "waiting": count - received })));
         }
+        let top = name.split('/').next().unwrap_or("folder").to_string();
+        let archive_name = format!("{top}.7z");
+        let packed = pack_bundle(store.clone(), folder, top, archive_name).await.map_err(|e| fail(500, format!("Could not pack the folder: {e}")))?;
+        let packed_size = std::fs::metadata(store.upload_dir.join(&packed)).map(|m| m.len()).unwrap_or(size);
+        (packed, packed_size)
+    } else {
+        // Publish under the first free name. A hard link appears atomically and
+        // avoids copying the data a second time; other file systems get a rename.
+        let mut index = 0;
+        let stored = loop {
+            let candidate = numbered_name(&name, index);
+            let target = store.upload_dir.join(&candidate);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(disk)?;
+            }
+            match std::fs::hard_link(&staging.0, &target) {
+                Ok(()) => break candidate,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => index += 1,
+                Err(_) if !target.exists() => {
+                    std::fs::rename(&staging.0, &target).map_err(disk)?;
+                    break candidate;
+                }
+                Err(_) => index += 1,
+            }
+        };
+        drop(staging);
+        (stored, size)
     };
-    drop(staging);
     let field = |key: &str| query.get(key).map(|v| v.chars().filter(char::is_ascii_alphanumeric).take(64).collect::<String>()).unwrap_or_default();
     let to = clean_ids(query.get("to").map(String::as_str).unwrap_or(""));
     let from = field("from");
@@ -336,6 +369,60 @@ async fn upload(
     lock(&store.routes).insert(stored.clone(), Route { to, from, from_name });
     store.cleanup();
     Ok(Json(json!({ "ok": true, "filename": stored, "size": size })))
+}
+
+/// Packs the received folder into `<folder>.7z` in the uploads folder. Folders over 1 GB are only
+/// stored, not compressed: they are mostly games and media that do not shrink, and it is far faster.
+async fn pack_bundle(store: Arc<Store>, folder: PathBuf, top: String, archive_name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || -> Result<String, String> {
+        use sevenz_rust2::encoder_options::Lzma2Options;
+        use sevenz_rust2::{ArchiveWriter, EncoderMethod};
+        let source = folder.join(&top);
+        let total: u64 = walk_size(&source);
+        let temp = store.upload_dir.join(format!("{STAGING_PREFIX}pack-{}", random_hex(8)));
+        let packed = (|| -> Result<(), String> {
+            let mut writer = ArchiveWriter::create(&temp).map_err(|e| e.to_string())?;
+            if total > 1 << 30 {
+                writer.set_content_methods(vec![EncoderMethod::COPY.into()]);
+            } else {
+                writer.set_content_methods(vec![Lzma2Options::from_level(3).into()]);
+            }
+            writer.push_source_path(&source, |_| true).map_err(|e| e.to_string())?;
+            writer.finish().map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        let _ = std::fs::remove_dir_all(&folder);
+        if let Err(error) = packed {
+            let _ = std::fs::remove_file(&temp);
+            return Err(error);
+        }
+        let mut index = 0;
+        loop {
+            let candidate = numbered_name(&archive_name, index);
+            match std::fs::hard_link(&temp, store.upload_dir.join(&candidate)) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&temp);
+                    return Ok(candidate);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => index += 1,
+                Err(error) => {
+                    let _ = std::fs::remove_file(&temp);
+                    return Err(error.to_string());
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn walk_size(folder: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
+    entries.flatten().map(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => walk_size(&e.path()),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }).sum()
 }
 
 /// A single `bytes=` range, so interrupted downloads can resume.
@@ -565,6 +652,43 @@ async fn relay_status(State(app): State<App>, ConnectInfo(address): Peer, header
         return Err(fail(400, "Invalid connection request."));
     }
     relay(app, device, format!("/api/pair/requests/{id}"), None).await
+}
+
+/// Unpacks a .7z that was saved to Downloads into a folder next to it, then removes the archive.
+async fn unpack_archive(ConnectInfo(address): Peer, headers: HeaderMap, body: Bytes) -> Result<Json<Value>, ApiError> {
+    require_admin(address, &headers)?;
+    let file = safe_rel_path(parse_json(&body)?["file"].as_str().unwrap_or(""));
+    if !file.to_lowercase().ends_with(".7z") {
+        return Err(fail(400, "Only .7z files can be unpacked."));
+    }
+    let folder = std::env::var_os("DROP_AIR_DOWNLOAD_DIR").map(PathBuf::from).or_else(dirs::download_dir).ok_or_else(|| fail(500, "No Downloads folder found."))?;
+    let made = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let archive = folder.join(&file);
+        if !archive.is_file() {
+            return Err("The saved file is gone.".into());
+        }
+        let stem = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".7z").trim_end_matches(".7Z").to_string();
+        let mut index = 0;
+        let target = loop {
+            let name = if index == 0 { stem.clone() } else { format!("{stem}_{index}") };
+            let path = folder.join(&name);
+            if !path.exists() {
+                break path;
+            }
+            index += 1;
+        };
+        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        if let Err(error) = sevenz_rust2::decompress_file(&archive, &target) {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(error.to_string());
+        }
+        let _ = std::fs::remove_file(&archive);
+        Ok(target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+    })
+    .await
+    .map_err(|e| fail(500, e.to_string()))?
+    .map_err(|e| fail(500, format!("Could not unpack: {e}")))?;
+    Ok(Json(json!({ "ok": true, "folder": made })))
 }
 
 async fn save_to_downloads(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Result<Json<Value>, ApiError> {

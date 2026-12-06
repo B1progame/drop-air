@@ -19,6 +19,7 @@ png = "0.18.1"
 qrcode = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sevenz-rust2 = "0.27.0"
 tao = "0.38.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "time", "io-util", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }

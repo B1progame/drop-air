@@ -274,6 +274,8 @@ pub struct Store {
     pub rediscover: Mutex<bool>,
     /// names currently being published, hidden from listings until complete
     pub publishing: Mutex<HashSet<String>>,
+    /// How many files of each folder upload have arrived so far.
+    pub bundles: Mutex<HashMap<String, usize>>,
     pub update: Mutex<UpdateStatus>,
     pub port: std::sync::atomic::AtomicU16,
     /// sharing is off while the app has been in the tray too long
@@ -349,6 +351,7 @@ impl Store {
             discovery_status: Mutex::new("Searching local Wi-Fi".into()),
             rediscover: Mutex::new(false),
             publishing: Default::default(),
+            bundles: Default::default(),
             update: Default::default(),
             port: Default::default(),
             asleep: Default::default(),
@@ -502,9 +505,24 @@ impl Store {
         removed
     }
 
+    /// Half-received folder uploads that nobody finished are removed after an hour.
+    fn remove_stale_bundles(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.upload_dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 3600);
+            if old && name.starts_with(&format!("{STAGING_PREFIX}bundle-")) && entry.path().is_dir() {
+                let id = name.trim_start_matches(&format!("{STAGING_PREFIX}bundle-")).to_string();
+                lock(&self.bundles).remove(&id);
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+
     pub fn clear_uploads(&self) -> usize {
         let count = self.files().len();
         lock(&self.routes).clear();
+        lock(&self.bundles).clear();
         if let Ok(entries) = std::fs::read_dir(&self.upload_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -559,6 +577,7 @@ impl Store {
                 kept += 1;
             }
         }
+        self.remove_stale_bundles();
         let ttl = text_ttl_minutes() * 60;
         if ttl > 0 {
             self.retain_texts(|t| t.created + ttl >= time);

@@ -108,6 +108,26 @@ try:
     status, _, body = call("GET", f"/files/{quote('Photos/trip/a.jpg')}?k={key}", host=LAN)
     check("a file in a folder downloads", status == 200 and body == b"x", status)
 
+    # a folder sent as many files is packed into one .7z, which can then be unpacked on the host
+    if edition == "rust":
+        parts = {"Proj/readme.txt": b"hello", "Proj/src/a.bin": bytes(range(256)) * 40, "Proj/src/deep/b.txt": b"deep"}
+        replies = []
+        for relative, content in parts.items():
+            status, _, body = call("POST", f"/api/upload?name={quote(relative)}&bundle=abc123&count={len(parts)}&k={key}", content, host=LAN)
+            replies.append(json.loads(body))
+        check("the folder arrives as one .7z", replies[-1]["filename"] == "Proj.7z", replies)
+        listed = [f["name"] for f in json.loads(call("GET", f"/api/state?k={key}", host=LAN)[2])["files"]]
+        check("only the .7z is listed", "Proj.7z" in listed and not any(n.startswith("Proj/") for n in listed), listed)
+        status, _, body = call("POST", "/api/admin/save/Proj.7z")
+        saved = json.loads(body)["filename"]
+        check("the .7z is saved to Downloads", status == 200 and (downloads / saved).is_file(), body)
+        status, _, body = call("POST", "/api/admin/unpack", {"file": saved})
+        folder = downloads / json.loads(body).get("folder", "?")
+        check("unpacking restores the folder", status == 200 and (folder / "readme.txt").read_bytes() == b"hello"
+              and (folder / "src/a.bin").read_bytes() == parts["Proj/src/a.bin"] and (folder / "src/deep/b.txt").read_bytes() == b"deep", body)
+        check("the .7z is removed after unpacking", not (downloads / saved).exists())
+
+
     call("POST", f"/api/upload?name=private.txt&to=phone2&from=pc&k={key}", b"secret", host=LAN)
     seen = lambda client: [f["name"] for f in json.loads(call("GET", f"/api/state?k={key}&client_id={client}&name={client}", host=LAN)[2])["files"]]
     check("private send reaches its device", "private.txt" in seen("phone2"))
