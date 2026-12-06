@@ -78,16 +78,12 @@ Both need Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows 
 
 ### Linux
 
-Download `DropAir-linux-x86_64-<version>.tar.gz` from the release, then:
+Pick one of the two files from the release:
 
-```sh
-tar xzf DropAir-linux-x86_64-*.tar.gz && cd DropAir-linux-x86_64-*
-./install.sh        # installs for your user into ~/.local, no root needed
-```
+- **`DropAir-linux-x86_64-<version>.deb`** (Debian, Ubuntu, Mint, Pop!_OS): double-click it, or `sudo apt install ./DropAir-linux-x86_64-*.deb`. It adds Drop Air to your app menu and installs the libraries it needs.
+- **`DropAir-linux-x86_64-<version>.tar.gz`** (any distribution): `tar xzf` it and run `./install.sh`. It installs for your user into `~/.local`, with a menu entry, and needs no root. It needs WebKitGTK, GTK 3 and an app-indicator library (on Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`). `./uninstall.sh` removes it.
 
-It needs WebKitGTK, GTK 3 and an app-indicator library for the tray icon. On Debian and Ubuntu:
-`sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`.
-Run `./uninstall.sh` to remove it. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`). The Linux edition does not update itself; the Update button opens the release page.
+Drop Air updates itself: the Update button downloads the new version, checks its checksum, replaces the program and restarts it. A `.deb` install asks for your password through the system dialog (pkexec) to install the new package. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`).
 
 If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks its own random port (20000 to 48999) on first start and keeps it. Set the `PORT` environment variable to choose one yourself.
 
