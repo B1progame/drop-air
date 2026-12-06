@@ -127,6 +127,20 @@ try:
               and (folder / "src/a.bin").read_bytes() == parts["Proj/src/a.bin"] and (folder / "src/deep/b.txt").read_bytes() == b"deep", body)
         check("the .7z is removed after unpacking", not (downloads / saved).exists())
 
+        # a folder zipped by the sender arrives as one .zip and unpacks to the same structure
+        import io, zipfile
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+            for relative, content in {"Zipped/one.txt": b"1", "Zipped/sub/two.bin": b"22"}.items():
+                archive.writestr(relative, content)
+        status, _, body = call("POST", f"/api/upload?name=Zipped.zip&k={key}", buffer.getvalue(), host=LAN)
+        check("a zip uploads as one file", status == 200 and json.loads(body)["filename"] == "Zipped.zip", body)
+        status, _, body = call("POST", "/api/admin/save/Zipped.zip")
+        saved = json.loads(body)["filename"]
+        status, _, body = call("POST", "/api/admin/unpack", {"file": saved})
+        folder = downloads / json.loads(body).get("folder", "?")
+        check("a zip unpacks with the same structure", status == 200 and folder.name == "Zipped" and (folder / "sub/two.bin").read_bytes() == b"22", body)
+
 
     call("POST", f"/api/upload?name=private.txt&to=phone2&from=pc&k={key}", b"secret", host=LAN)
     seen = lambda client: [f["name"] for f in json.loads(call("GET", f"/api/state?k={key}&client_id={client}&name={client}", host=LAN)[2])["files"]]

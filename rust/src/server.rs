@@ -654,12 +654,13 @@ async fn relay_status(State(app): State<App>, ConnectInfo(address): Peer, header
     relay(app, device, format!("/api/pair/requests/{id}"), None).await
 }
 
-/// Unpacks a .7z that was saved to Downloads into a folder next to it, then removes the archive.
+/// Unpacks a .zip or .7z that was saved to Downloads into a folder next to it, then removes the archive.
 async fn unpack_archive(ConnectInfo(address): Peer, headers: HeaderMap, body: Bytes) -> Result<Json<Value>, ApiError> {
     require_admin(address, &headers)?;
     let file = safe_rel_path(parse_json(&body)?["file"].as_str().unwrap_or(""));
-    if !file.to_lowercase().ends_with(".7z") {
-        return Err(fail(400, "Only .7z files can be unpacked."));
+    let lower = file.to_lowercase();
+    if !(lower.ends_with(".7z") || lower.ends_with(".zip")) {
+        return Err(fail(400, "Only .zip and .7z files can be unpacked."));
     }
     let folder = std::env::var_os("DROP_AIR_DOWNLOAD_DIR").map(PathBuf::from).or_else(dirs::download_dir).ok_or_else(|| fail(500, "No Downloads folder found."))?;
     let made = tokio::task::spawn_blocking(move || -> Result<String, String> {
@@ -670,9 +671,14 @@ async fn unpack_archive(ConnectInfo(address): Peer, headers: HeaderMap, body: By
         // Unpack aside first, then move the folders in, so an existing folder is never mixed into.
         let temp = folder.join(format!("{STAGING_PREFIX}unpack-{}", random_hex(8)));
         std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
-        if let Err(error) = sevenz_rust2::decompress_file(&archive, &temp) {
+        let unpacked = if archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            std::fs::File::open(&archive).map_err(|e| e.to_string()).and_then(|f| zip::ZipArchive::new(f).map_err(|e| e.to_string())).and_then(|mut z| z.extract(&temp).map_err(|e| e.to_string()))
+        } else {
+            sevenz_rust2::decompress_file(&archive, &temp).map_err(|e| e.to_string())
+        };
+        if let Err(error) = unpacked {
             let _ = std::fs::remove_dir_all(&temp);
-            return Err(error.to_string());
+            return Err(error);
         }
         let mut first = String::new();
         for entry in std::fs::read_dir(&temp).map_err(|e| e.to_string())?.flatten() {
@@ -733,7 +739,14 @@ async fn save_to_downloads(State(app): State<App>, ConnectInfo(address): Peer, h
 
 async fn reveal(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     require_admin(address, &headers)?;
-    crate::open_with_system(&app.store.upload_dir.to_string_lossy()).map_err(|e| fail(500, e.to_string()))?;
+    // Inside a Flatpak the data folder is private to the app and the file manager cannot show it,
+    // so show the Downloads folder, where "Save" puts files.
+    let target = if std::env::var_os("FLATPAK_ID").is_some() {
+        std::env::var_os("DROP_AIR_DOWNLOAD_DIR").map(PathBuf::from).or_else(dirs::download_dir).unwrap_or_else(|| app.store.upload_dir.clone())
+    } else {
+        app.store.upload_dir.clone()
+    };
+    crate::open_with_system(&target.to_string_lossy()).map_err(|e| fail(500, e.to_string()))?;
     Ok(ok())
 }
 

@@ -9,6 +9,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # WebKitGTK shows a blank window on some graphics drivers without this
+  - --env=WEBKIT_DISABLE_DMABUF_RENDERER=1
   - --filesystem=xdg-download
   # the tray icon
   - --talk-name=org.kde.StatusNotifierWatcher

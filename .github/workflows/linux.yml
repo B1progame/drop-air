@@ -98,6 +98,30 @@ jobs:
           cat flatpak.log
           python3 -c "import json;d=json.load(open('state.json'));print('flatpak app answers, version', d.get('version') or d.get('app_version') or 'ok')"
           flatpak run --command=sh io.github.B1progame.DropAir -c 'ldconfig -p | grep -E "webkit2gtk-4.1|gtk-3|ayatana" ; ldd /app/bin/DropAir | grep "not found" || echo "all libraries found"'
+      - name: Flatpak window test
+        run: |
+          sudo apt-get install -y xvfb dbus-x11 imagemagick x11-utils
+          cat > gui-test.sh <<'SCRIPT'
+          flatpak run --env=PORT=8781 --env=DROP_AIR_NO_DISCOVERY=1 io.github.B1progame.DropAir > gui.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8781/api/state >/dev/null && break; sleep 1; done
+          sleep 12
+          import -window root gui.png || true
+          xwininfo -root -tree > windows.txt || true
+          grep -ci "drop air" windows.txt || true
+          pkill -f DropAir || true
+          SCRIPT
+          sed -i 's/^          //' gui-test.sh
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash gui-test.sh || true
+          cat gui.log || true
+          cat windows.txt | grep -i "drop" || echo "no Drop Air window found"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flatpak-window
+          path: |
+            gui.png
+            gui.log
+            windows.txt
       - name: Install the .deb and start it
         run: |
           sudo apt-get install -y "./$DEB"

@@ -89,10 +89,10 @@ function confirmBox(title, text, yes) {
   return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true }));
 }
 
-// A folder arrives as one .7z. After saving it, ask whether to unpack it into a folder.
+// A folder arrives as one .zip. After saving it, ask whether to unpack it into a folder.
 async function offerUnpack(saved) {
-  const stem = saved.replace(/\.7z$/i, "");
-  if (!await confirmBox("Unpack this folder?", `${saved} is a packed folder. Unpack it into your Downloads folder with the same folder structure (${stem})? The .7z file is removed afterwards.`, "Unpack")) return;
+  const stem = saved.replace(/\.(7z|zip)$/i, "");
+  if (!await confirmBox("Unpack this folder?", `${saved} is a packed folder. Unpack it into your Downloads folder with the same folder structure (${stem})? The archive is removed afterwards.`, "Unpack")) return;
   toast("Unpacking…");
   api("/api/admin/unpack", { method: "POST", body: { file: saved } })
     .then(result => toast(`Unpacked to Downloads/${result.folder}`)).catch(report);
@@ -346,7 +346,7 @@ function fileRow(file) {
       api(`/api/admin/save/${pathPart(file.name)}`, { method: "POST" })
         .then(result => {
           toast(`Saved to Downloads as ${result.filename}`);
-          if (/\.7z$/i.test(result.filename)) offerUnpack(result.filename);
+          if (/\.(7z|zip)$/i.test(result.filename)) offerUnpack(result.filename);
         }).catch(report));
   } else {
     get = el("a", { className: "icon accent", href: url, download: file.name, title: `Download ${file.name}`,
@@ -691,8 +691,116 @@ async function filesFromDrop(data) {
   return found;
 }
 
+/* ---------- a folder travels as one zip ---------- */
+// The zip is built here from the chosen files and sent as a single file, with the folder
+// structure inside. Files are stored, not compressed (fast, and games and media do not shrink).
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+async function crc32(file, onBytes) {
+  let crc = 0xFFFFFFFF;
+  const reader = file.stream().getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    for (let i = 0; i < value.length; i++) crc = CRC_TABLE[(crc ^ value[i]) & 0xFF] ^ (crc >>> 8);
+    onBytes(value.length);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function bytes(size, fill) {
+  const array = new Uint8Array(size);
+  fill(new DataView(array.buffer), array);
+  return array;
+}
+function dosTime(milliseconds) {
+  const d = new Date(milliseconds || Date.now());
+  return [(d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), ((Math.max(d.getFullYear(), 1980) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()];
+}
+async function zipFolder(top, files, onBytes = () => {}) {
+  const MAX = 0xFFFFFFFF, text = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0, centralSize = 0;
+  for (const file of files) {
+    const name = text.encode(relName(file));
+    const crc = await crc32(file, onBytes);
+    const [time, date] = dosTime(file.lastModified);
+    const big = file.size >= MAX, far = offset >= MAX;
+    const localExtra = big ? bytes(20, v => { v.setUint16(0, 1, true); v.setUint16(2, 16, true); v.setBigUint64(4, BigInt(file.size), true); v.setBigUint64(12, BigInt(file.size), true); }) : new Uint8Array(0);
+    const local = bytes(30 + name.length + localExtra.length, (v, b) => {
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, big ? 45 : 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+      v.setUint16(10, time, true); v.setUint16(12, date, true); v.setUint32(14, crc, true);
+      v.setUint32(18, big ? MAX : file.size, true); v.setUint32(22, big ? MAX : file.size, true);
+      v.setUint16(26, name.length, true); v.setUint16(28, localExtra.length, true);
+      b.set(name, 30); b.set(localExtra, 30 + name.length);
+    });
+    const wide = (big ? 16 : 0) + (far ? 8 : 0);
+    const extra = wide ? bytes(4 + wide, v => {
+      v.setUint16(0, 1, true); v.setUint16(2, wide, true);
+      let at = 4;
+      if (big) { v.setBigUint64(at, BigInt(file.size), true); v.setBigUint64(at + 8, BigInt(file.size), true); at += 16; }
+      if (far) v.setBigUint64(at, BigInt(offset), true);
+    }) : new Uint8Array(0);
+    central.push(bytes(46 + name.length + extra.length, (v, b) => {
+      v.setUint32(0, 0x02014b50, true); v.setUint16(4, (3 << 8) | 45, true); v.setUint16(6, big || far ? 45 : 20, true);
+      v.setUint16(8, 0x0800, true); v.setUint16(10, 0, true); v.setUint16(12, time, true); v.setUint16(14, date, true); v.setUint32(16, crc, true);
+      v.setUint32(20, big ? MAX : file.size, true); v.setUint32(24, big ? MAX : file.size, true);
+      v.setUint16(28, name.length, true); v.setUint16(30, extra.length, true);
+      v.setUint32(38, (0o100644 << 16) >>> 0, true); v.setUint32(42, far ? MAX : offset, true);
+      b.set(name, 46); b.set(extra, 46 + name.length);
+    }));
+    parts.push(local, file);
+    offset += local.length + file.size;
+  }
+  for (const entry of central) centralSize += entry.length;
+  const wideEnd = files.length >= 0xFFFF || offset >= MAX || centralSize >= MAX;
+  parts.push(...central);
+  if (wideEnd) {
+    parts.push(bytes(56, v => {
+      v.setUint32(0, 0x06064b50, true); v.setBigUint64(4, 44n, true); v.setUint16(12, 45, true); v.setUint16(14, 45, true);
+      v.setBigUint64(24, BigInt(files.length), true); v.setBigUint64(32, BigInt(files.length), true);
+      v.setBigUint64(40, BigInt(centralSize), true); v.setBigUint64(48, BigInt(offset), true);
+    }));
+    parts.push(bytes(20, v => { v.setUint32(0, 0x07064b50, true); v.setBigUint64(8, BigInt(offset + centralSize), true); v.setUint32(16, 1, true); }));
+  }
+  parts.push(bytes(22, v => {
+    v.setUint32(0, 0x06054b50, true);
+    v.setUint16(8, wideEnd ? 0xFFFF : files.length, true); v.setUint16(10, wideEnd ? 0xFFFF : files.length, true);
+    v.setUint32(12, wideEnd ? MAX : centralSize, true); v.setUint32(16, wideEnd ? MAX : offset, true);
+  }));
+  return new File(parts, `${top}.zip`, { type: "application/zip" });
+}
+// Files that came from a folder (they carry a path) are zipped, one zip per top folder.
+async function packFolders(files) {
+  const folders = new Map(), loose = [];
+  for (const file of files) {
+    const path = relName(file);
+    if (!path.includes("/")) { loose.push(file); continue; }
+    const top = path.split("/")[0];
+    if (!folders.has(top)) folders.set(top, []);
+    folders.get(top).push(file);
+  }
+  for (const [top, list] of folders) {
+    const total = list.reduce((sum, file) => sum + file.size, 0);
+    let done = 0, shown = 0;
+    toast(`Zipping ${top} (${list.length} files, ${human(total)})…`);
+    loose.push(await zipFolder(top, list, count => {
+      done += count;
+      if (done - shown > Math.max(total / 20, 64 * 1024 * 1024)) { shown = done; toast(`Zipping ${top}… ${Math.round(done * 100 / total)}%`); }
+    }));
+  }
+  return loose;
+}
+
 async function send(files, to = targets) {
   if (!files.length || !state) return;
+  files = await packFolders(files);
   const tooBig = files.find(file => file.size > state.limit_bytes);
   if (tooBig) return toast(`${tooBig.name} is larger than ${state.limit_label}`);
   const wanted = await routes([...to]);
@@ -700,21 +808,12 @@ async function send(files, to = targets) {
   launch(wanted.flatMap(route => route.devices));
   for (const route of wanted) {
     const limit = route.peer ? await peerLimit(route.peer) : null;
-    // A folder goes over as its files and the receiving PC packs them into one .7z.
-    const folders = new Map();
-    for (const file of files) {
-      const path = relName(file);
-      if (!path.includes("/")) continue;
-      const top = path.split("/")[0];
-      if (!folders.has(top)) folders.set(top, { id: [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""), count: 0 });
-      folders.get(top).count++;
-    }
     for (const file of files) {
       if (limit && file.size > limit.bytes) {
         toast(`${file.name} is ${human(file.size)}, but ${namesOf(route.devices)} only accepts files up to ${limit.label}. On that PC open Settings, then Sharing, then Largest file, and pick a bigger size. Your own setting does not matter here.`);
         continue;
       }
-      const job = { file, route, xhr: null, done: false, bundle: folders.get(relName(file).split("/")[0]) };
+      const job = { file, route, xhr: null, done: false };
       job.sub = el("span", { className: "sub", textContent: `Waiting · ${human(file.size)}` });
       job.fill = el("i");
       job.row = el("li", { className: "item enter" }, el("span", { className: "type" }, icon(typeIcon(file.name))),
@@ -808,7 +907,6 @@ function upload(job) {
   const xhr = job.xhr = new XMLHttpRequest();
   const params = new URLSearchParams({ name: relName(file), from: clientId });
   if (route.ids) params.set("to", route.ids);
-  if (job.bundle) { params.set("bundle", job.bundle.id); params.set("count", job.bundle.count); }
   if (peer) { params.set("k", peer.key); if (peer.code) params.set("code", peer.code); }
   xhr.open("POST", `${peer ? peer.origin : ""}/api/upload?${params}`);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -830,8 +928,7 @@ function upload(job) {
     let data = {};
     try { data = JSON.parse(xhr.responseText); } catch (_) {}
     if (xhr.status >= 200 && xhr.status < 300) {
-      const where = devices.length ? namesOf(devices) : "everyone";
-      finish(job, data.filename && job.bundle ? `Folder sent to ${where} as ${data.filename}` : `Sent to ${where}`, "good");
+      finish(job, devices.length ? `Sent to ${namesOf(devices)}` : "Sent to everyone", "good");
     }
     else {
       if (peer) peerLinks.delete(devices[0].id);
