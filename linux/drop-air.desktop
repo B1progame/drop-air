@@ -6,7 +6,7 @@ Exec=DROPAIR_EXEC
 Icon=drop-air
 Terminal=false
 Categories=Network;FileTransfer;
-StartupWMClass=DropAir
+StartupWMClass=drop-air
 Actions=Window;Headless;
 
 [Desktop Action Window]

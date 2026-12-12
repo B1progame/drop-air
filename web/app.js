@@ -440,6 +440,7 @@ function render() {
   const others = state.clients.filter(c => !c.ids.includes(clientId)).length;
   $("status").textContent = others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your Wi-Fi";
   $("status").className = others ? "on" : "ready";
+  $("settingsBtn").classList.toggle("has-update", !!state.update);
   $("limit").textContent = `Up to ${state.limit_label}`;
   $("settingsBtn").hidden = $("folderBtn").hidden = !state.admin;
   $("allBtn").hidden = state.files.filter(f => !f.mine).length < 2;
@@ -488,6 +489,7 @@ async function refresh() {
     $("gate").hidden = true;
     render();
     settleSplash(state.boot_id);
+    reportReady();
   } catch (error) {
     if (error.status) settleSplash();
     if (error.message === "code not found") showGate(true);
@@ -1135,6 +1137,7 @@ $("settingsBtn").onclick = () => {
   $("saveBar").hidden = true;
   $("settingsDialog").showModal();
   $("settingsDialog").focus();
+  if (state.admin) checkUpdates(false);
 };
 form.onsubmit = async event => {
   event.preventDefault();
@@ -1174,31 +1177,121 @@ $("quitBtn").onclick = async () => {
   $("gateCode").hidden = $("gateForm").querySelector("button").hidden = true;
 };
 
+let updateOffered = false, updateSamples = [];
+function showUpdate(status) {
+  const phase = status.phase || "";
+  if (status.message) $("updateText").textContent = status.message;
+  const bar = $("updateProgress");
+  bar.hidden = !status.running;
+  if (phase === "downloading" || status.percent > 0) bar.value = status.percent;
+  else bar.removeAttribute("value");
+  let detail = "";
+  if (status.running && phase === "downloading") {
+    const now = performance.now();
+    updateSamples.push([now, status.done]);
+    while (updateSamples.length > 2 && now - updateSamples[0][0] > 3000) updateSamples.shift();
+    const speed = (status.done - updateSamples[0][1]) / Math.max((now - updateSamples[0][0]) / 1000, .001);
+    detail = `${human(status.done)} of ${human(status.total)} · ${human(speed)}/s`;
+  } else updateSamples = [];
+  $("updateDetail").textContent = detail;
+  $("cancelUpdate").hidden = !status.cancellable;
+  $("restartUpdate").hidden = phase !== "ready";
+  $("checkUpdate").disabled = !!status.running;
+  $("installUpdate").hidden = !updateOffered || status.running || phase === "ready" || phase === "installer";
+  $("installUpdate").textContent = phase === "error" || phase === "cancelled" || phase === "manual" ? "Try again" : "Install";
+}
 async function watchUpdate() {
   for (;;) {
     const status = await api("/api/admin/update/status");
-    $("updateText").textContent = status.message;
-    $("updateProgress").hidden = !status.running;
-    $("updateProgress").value = status.percent;
+    showUpdate(status);
     if (!status.running) return status;
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
 }
-$("checkUpdate").onclick = async () => {
-  $("updateText").textContent = "Checking…";
+const INSTALL_TYPES = { "windows-setup": "Windows, installed", "windows-portable": "Windows, portable", "linux-portable": "Linux, portable", "linux-deb": "Linux, .deb package", flatpak: "Flatpak", unsupported: "this copy cannot update itself" };
+async function checkUpdates(force) {
+  if (force) $("updateText").textContent = "Checking…";
   try {
-    const info = await api("/api/admin/update");
+    const info = await api(`/api/admin/update${force ? "?force=1" : ""}`);
+    updateOffered = info.update_available;
     $("updateText").textContent = info.message;
-    $("installUpdate").hidden = !info.update_available;
+    $("updateVersions").textContent = `Installed ${info.current_version}${info.latest_version ? ` · available ${info.latest_version}, ${human(info.size)}` : ""} · ${INSTALL_TYPES[info.install_type] || ""}`;
+    $("autoInstallRow").hidden = !info.automatic;
+    $("updateNotes").textContent = info.notes || "";
+    $("updateNotesBox").hidden = !info.notes;
   } catch (error) { $("updateText").textContent = error.message; }
-};
+  const status = await api("/api/admin/update/status").catch(() => null);
+  if (!status) return;
+  if (status.running) watchUpdate().catch(report);
+  else showUpdate({ ...status, message: status.phase ? status.message : "" });
+}
+$("checkUpdate").onclick = () => checkUpdates(true);
 async function install() {
   try {
     await api("/api/admin/update", { method: "POST" });
+    updateOffered = true;
     await watchUpdate();
   } catch (error) { report(error); }
 }
 $("installUpdate").onclick = install;
+$("cancelUpdate").onclick = () => api("/api/admin/update/cancel", { method: "POST" }).catch(report);
+$("restartUpdate").onclick = async () => {
+  try {
+    await api("/api/admin/update/restart", { method: "POST" });
+    $("updateText").textContent = "Restarting Drop Air…";
+  } catch (error) { report(error); }
+};
+
+/* ---------- desktop window ---------- */
+
+// Only the app's own window has this channel; a browser on another device never does.
+const host = window.ipc && window.dropAirDesktop;
+if (host && host.customFrame) {
+  const root = document.documentElement, post = message => window.ipc.postMessage(message);
+  root.dataset.frame = "custom";
+  $("winctl").hidden = false;
+  $("winMin").onclick = () => post("min");
+  $("winMax").onclick = () => post("max");
+  $("winClose").onclick = () => post("close");
+  let maximized = false, grab = null;
+  window.dropAirMaximized = value => {
+    maximized = value;
+    $("winMax").querySelector("use").setAttribute("href", value ? "#i-restore" : "#i-max");
+    $("winMax").title = value ? "Restore" : "Maximize";
+    $("winMax").setAttribute("aria-label", $("winMax").title);
+  };
+  const edgeAt = event => maximized ? "" : (event.clientY < 6 ? "n" : event.clientY > innerHeight - 6 ? "s" : "") + (event.clientX < 6 ? "w" : event.clientX > innerWidth - 6 ? "e" : "");
+  const onBar = event => event.target.closest(".top") && !event.target.closest("button, a, input, select");
+  document.addEventListener("mousedown", event => {
+    if (event.button !== 0) return;
+    const edge = edgeAt(event);
+    if (edge) { event.preventDefault(); event.stopPropagation(); post(`resize ${edge}`); }
+    else if (onBar(event) && event.detail === 1) grab = [event.clientX, event.clientY];
+  }, true);
+  // Moving starts only once the pointer moves, so a double click still reaches the page.
+  document.addEventListener("mousemove", event => {
+    const edge = edgeAt(event);
+    root.style.cursor = edge ? `${edge}-resize` : "";
+    if (grab && event.buttons === 1 && Math.hypot(event.clientX - grab[0], event.clientY - grab[1]) > 4) { grab = null; post("drag"); }
+  });
+  document.addEventListener("mouseup", () => { grab = null; });
+  document.addEventListener("dblclick", event => { if (onBar(event) && !edgeAt(event)) post("max"); });
+}
+// Tells the app that the page really runs here: styles applied, scripts run, server answering.
+let reported = false;
+function reportReady() {
+  if (reported || !host) return;
+  reported = true;
+  const facts = {
+    styles: getComputedStyle(document.querySelector(".top")).display === "flex",
+    api: true,
+    frame: !$("winctl").hidden === !!host.customFrame,
+    engine: (navigator.userAgent.match(/AppleWebKit\/[\d.]+/) || [""])[0],
+    size: `${innerWidth}x${innerHeight}`,
+    scale: devicePixelRatio,
+  };
+  window.ipc.postMessage(`ready ${JSON.stringify(facts)}`);
+}
 $("switchRust").onclick = async () => {
   if (!await confirmBox("Switch to the Rust version?", "Drop Air downloads the Rust installer, closes, and starts it. Your settings stay.", "Download and switch")) return;
   $("settingsDialog").showModal();

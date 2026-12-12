@@ -118,6 +118,10 @@ pub struct Settings {
     pub discoverable: bool,
     /// minutes hidden in the tray before sharing turns off; 0 = never
     pub tray_sleep_minutes: u64,
+    /// look for new versions on GitHub
+    pub auto_update_check: bool,
+    /// install them without asking, where that needs no password or installer
+    pub auto_update_install: bool,
 }
 
 impl Default for Settings {
@@ -132,6 +136,8 @@ impl Default for Settings {
             device_name: "Drop Air device".into(),
             discoverable: false,
             tray_sleep_minutes: 10,
+            auto_update_check: true,
+            auto_update_install: false,
         }
     }
 }
@@ -245,6 +251,12 @@ pub struct Peer {
 #[derive(Clone, Serialize, Default)]
 pub struct UpdateStatus {
     pub running: bool,
+    /// checking, downloading, verifying, installing, ready, installer, manual, cancelled, error
+    pub phase: String,
+    /// bytes downloaded and expected
+    pub done: u64,
+    pub total: u64,
+    pub cancellable: bool,
     pub percent: u8,
     pub message: String,
     pub error: String,
@@ -277,6 +289,9 @@ pub struct Store {
     /// How many files of each folder upload have arrived so far.
     pub bundles: Mutex<HashMap<String, usize>>,
     pub update: Mutex<UpdateStatus>,
+    /// newer version found by the last check
+    pub update_found: Mutex<Option<String>>,
+    pub cancel_update: std::sync::atomic::AtomicBool,
     pub port: std::sync::atomic::AtomicU16,
     /// sharing is off while the app has been in the tray too long
     pub asleep: std::sync::atomic::AtomicBool,
@@ -353,6 +368,8 @@ impl Store {
             publishing: Default::default(),
             bundles: Default::default(),
             update: Default::default(),
+            update_found: Default::default(),
+            cancel_update: Default::default(),
             port: Default::default(),
             asleep: Default::default(),
         };

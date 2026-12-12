@@ -35,3 +35,11 @@ installer/*.msi
 generated-test-files/
 RELEASE_NOTES_*.md
 local-visual-tests/
+app-description.md
+drop_air_preview.png
+/release-notes/
+rust/target/
+linux/flatpak/stage/
+linux/flatpak/repo/
+linux/flatpak/build-dir/
+.flatpak-builder/

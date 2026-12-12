@@ -1,6 +1,6 @@
 [package]
 name = "dropair"
-version = "2.0.15"
+version = "2.0.16"
 edition = "2021"
 
 [[bin]]
@@ -19,6 +19,7 @@ png = "0.18.1"
 qrcode = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 sevenz-rust2 = "0.27.0"
 tao = "0.38.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "time", "io-util", "sync"] }
@@ -34,8 +35,11 @@ windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_Foundat
 [target.'cfg(not(windows))'.dependencies]
 flate2 = "1"
 libloading = "0.8"
-sha2 = "0.10"
 tar = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"
+glib = "0.22"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1.34"

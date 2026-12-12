@@ -135,6 +135,8 @@ pub fn router(app: App) -> Router {
         .route("/api/admin/quit", post(quit))
         .route("/api/admin/update", get(update_info).post(update_start))
         .route("/api/admin/update/status", get(update_status))
+        .route("/api/admin/update/cancel", post(update_cancel))
+        .route("/api/admin/update/restart", post(update_restart))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn(common_headers))
         .with_state(app)
@@ -262,6 +264,7 @@ async fn api_state(State(app): State<App>, ConnectInfo(address): Peer, headers: 
     if admin {
         body["settings"] = json!(settings);
         body["requests"] = json!(store.pending_pairs());
+        body["update"] = json!(*lock(&store.update_found));
         body["trusted"] = json!(lock(&store.trusted).iter().map(|(id, t)| json!({ "device_id": id, "name": t.name })).collect::<Vec<_>>());
         body["blocked"] = json!(lock(&store.blocked).iter().map(|(ip, name)| json!({ "ip": ip.to_string(), "name": name })).collect::<Vec<_>>());
     }
@@ -524,6 +527,12 @@ async fn save_settings(State(app): State<App>, ConnectInfo(address): Peer, heade
     if let Some(value) = payload.get("max_upload_gb") {
         let gb = value.as_f64().filter(|v| (0.01..=1024.0).contains(v)).ok_or_else(|| fail(400, "max_upload_gb must be between 0.01 and 1024"))?;
         settings.max_upload_gb = (gb * 1000.0).round() / 1000.0;
+    }
+    if let Some(value) = payload["auto_update_check"].as_bool() {
+        settings.auto_update_check = value;
+    }
+    if let Some(value) = payload["auto_update_install"].as_bool() {
+        settings.auto_update_install = value;
     }
     if let Some(value) = payload["launch_browser_on_start"].as_bool() {
         settings.launch_browser_on_start = value;
@@ -794,15 +803,23 @@ async fn quit(State(app): State<App>, ConnectInfo(address): Peer, headers: Heade
     Ok(ok())
 }
 
-async fn update_info(ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn update_info(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap, Query(query): Params) -> Result<Json<Value>, ApiError> {
     require_admin(address, &headers)?;
-    let info = tokio::task::spawn_blocking(update::check).await.map_err(|e| fail(500, e.to_string()))?;
-    let info = info.map_err(|e| fail(502, format!("Could not check for updates: {e}")))?;
-    let message = match &info {
-        Some(release) => format!("Version {} is available.", release.version),
-        None => "Drop Air is up to date.".to_string(),
-    };
-    Ok(Json(json!({ "update_available": info.is_some(), "message": message, "current_version": VERSION })))
+    let force = query.contains_key("force");
+    let info = tokio::task::spawn_blocking(move || update::info(&app.store, force)).await.map_err(|e| fail(500, e.to_string()))?;
+    info.map(Json).map_err(|e| fail(502, format!("Could not check for updates: {e}")))
+}
+
+async fn update_cancel(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    require_admin(address, &headers)?;
+    update::cancel(&app.store);
+    Ok(ok())
+}
+
+async fn update_restart(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    require_admin(address, &headers)?;
+    update::restart(&app.store, &app.ui).map_err(|e| fail(409, e))?;
+    Ok(ok())
 }
 
 async fn update_start(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {

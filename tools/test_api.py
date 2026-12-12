@@ -25,7 +25,7 @@ from discovery import route_ipv4  # noqa: E402
 edition, program = sys.argv[1], sys.argv[2]
 work = Path(tempfile.mkdtemp(prefix="dropair-test-"))
 data, downloads = work / "data", work / "downloads"
-PORT = 8765 if edition == "rust" else 8766
+PORT = int(os.environ.get("DROP_AIR_TEST_PORT") or (8765 if edition == "rust" else 8766))
 env = {**os.environ, "DROP_AIR_DATA_DIR": str(data), "DROP_AIR_DOWNLOAD_DIR": str(downloads), "PORT": str(PORT)}
 command = [program, "--headless"] if edition == "rust" else [program, str(ROOT / "app.py")]
 server = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)

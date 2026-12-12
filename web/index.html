@@ -76,6 +76,9 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5H6a2 2 0 0 0-2 2v9"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4h6v3H9zM9 5H6v16h12V5h-3"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M9 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/><rect x="5" y="9" width="10" height="10" rx="2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></symbol>
@@ -92,6 +95,11 @@
     <button class="icon" id="themeBtn" title="Change theme" aria-label="Change theme"><svg><use href="#i-theme"/></svg></button>
     <button class="icon" id="qrBtn" title="Connect a device" aria-label="Connect a device"><svg><use href="#i-qr"/></svg></button>
     <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings" hidden><svg><use href="#i-gear"/></svg></button>
+    <div class="winctl" id="winctl" hidden>
+      <button type="button" id="winMin" title="Minimize" aria-label="Minimize"><svg><use href="#i-min"/></svg></button>
+      <button type="button" id="winMax" title="Maximize" aria-label="Maximize"><svg><use href="#i-max"/></svg></button>
+      <button type="button" id="winClose" title="Close" aria-label="Close window"><svg><use href="#i-x"/></svg></button>
+    </div>
   </nav>
 </header>
 
@@ -188,6 +196,17 @@
         <label class="field">Upload limit (GB)<input type="number" name="max_upload_gb" min="0.01" max="1024" step="0.01"></label>
       </details>
     </section>
+    <section class="card" id="updateCard">
+      <div class="card-head"><svg><use href="#i-download"/></svg><h3>Updates</h3></div>
+      <label class="toggle"><span><strong>Check for updates</strong><small>After start and every few hours</small></span><input type="checkbox" name="auto_update_check" role="switch"></label>
+      <label class="toggle" id="autoInstallRow"><span><strong>Install updates by itself</strong><small>They apply after a restart</small></span><input type="checkbox" name="auto_update_install" role="switch"></label>
+      <p class="muted" id="updateVersions"></p>
+      <p class="muted" id="updateText" role="status"></p>
+      <progress id="updateProgress" max="100" hidden></progress>
+      <p class="muted" id="updateDetail"></p>
+      <details id="updateNotesBox" hidden><summary>What is new</summary><pre class="notes" id="updateNotes"></pre></details>
+      <div class="row"><button type="button" class="btn" id="checkUpdate">Check for updates</button><button type="button" class="btn primary" id="installUpdate" hidden>Install</button><button type="button" class="btn" id="cancelUpdate" hidden>Cancel</button><button type="button" class="btn primary" id="restartUpdate" hidden>Restart now</button></div>
+    </section>
   </form>
     <section class="card">
       <div class="card-head"><svg><use href="#i-wifi"/></svg><h3>Network</h3></div>
@@ -203,9 +222,6 @@
     <section class="card">
       <div class="card-head"><svg><use href="#i-info"/></svg><h3>About</h3></div>
       <p class="muted" id="about"></p>
-      <p class="muted" id="updateText"></p>
-      <progress id="updateProgress" max="100" hidden></progress>
-      <div class="row"><button class="btn" id="checkUpdate">Check for updates</button><button class="btn primary" id="installUpdate" hidden>Install</button></div>
     </section>
   <div class="row"><button class="btn danger wide" id="quitBtn">Quit Drop Air</button></div>
   <div class="save-bar" id="saveBar" hidden><button class="btn primary wide" form="settingsForm">Save changes</button></div>

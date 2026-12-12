@@ -78,16 +78,24 @@ Both need Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows 
 
 ### Linux
 
-Pick one of the two files from the release:
+- **Flatpak** (Bazzite, Steam Deck, Fedora Atomic and any system with Flatpak), from Drop Air's signed repository:
+  `flatpak install --user https://b1progame.github.io/drop-air/dropair.flatpakref`
+  Or open that link with KDE Discover or GNOME Software. Updates arrive through your software store, `flatpak update`, or the button in Drop Air.
+- **`DropAir-linux-x86_64-<version>.deb`** (Debian, Ubuntu, Mint, Pop!_OS): `sudo apt install ./DropAir-linux-x86_64-*.deb`.
+- **`DropAir-linux-x86_64-<version>.tar.gz`** (any distribution): `tar xzf` it and run `./install.sh`. It installs into `~/.local` and needs no root. It needs WebKitGTK 4.1, GTK 3 and an app-indicator library (Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`). `./uninstall.sh` removes it.
 
-- **`DropAir-linux-x86_64-<version>.deb`** (Debian, Ubuntu, Mint, Pop!_OS): double-click it, or `sudo apt install ./DropAir-linux-x86_64-*.deb`. It adds Drop Air to your app menu and installs the libraries it needs.
-- **`DropAir-linux-x86_64-<version>.flatpak`** (Bazzite, Steam Deck, Fedora Atomic, and any system with Flatpak): install it for your user with
-  `flatpak install --user ./DropAir-linux-x86_64-*.flatpak`. Do not double-click it in the software store: that tries a system-wide install and fails with "ConfigureRemote not allowed for user".
-- **`DropAir-linux-x86_64-<version>.tar.gz`** (any distribution): `tar xzf` it and run `./install.sh`. It installs for your user into `~/.local`, with a menu entry, and needs no root. It needs WebKitGTK, GTK 3 and an app-indicator library (on Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1`). `./uninstall.sh` removes it.
+**Moving a 2.0.15 or older Flatpak** (installed from a downloaded file) to the repository keeps your settings:
 
-The menu entry has right-click actions: **Open Drop Air window** and **Start server only (no window)**. From a terminal, `DropAir --headless` runs only the server and prints the address to open in any browser (it does this on its own when there is no display, for example over SSH), and `DropAir --window` forces the window.
+```
+flatpak uninstall --user io.github.B1progame.DropAir
+flatpak install --user https://b1progame.github.io/drop-air/dropair.flatpakref
+```
 
-Drop Air updates itself: the Update button downloads the new version, checks its checksum, replaces the program and restarts it. A `.deb` install asks for your password through the system dialog (pkexec) to install the new package. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`).
+The window works on Wayland and X11 and has Drop Air's own title bar; `--native-frame` uses your desktop's instead. If the window stays blank or black, start it with `DROP_AIR_SOFTWARE_RENDERING=1`. The menu entry has right-click actions for the window and for a server without one. `DropAir --headless` runs only the server and prints the address to open in any browser (it does this on its own when there is no display). If your firewall is on, allow the Drop Air port on your local network.
+
+## Updates
+
+Drop Air looks for a new version after it starts and every few hours (Settings, Updates; this can be turned off). Each kind of install gets its own file: the Windows installer, the portable ZIP, the tar.gz, the `.deb` (your password is asked by the system) or Flatpak. A download is only installed when its SHA-256 matches, and a failed or cancelled update changes nothing. Portable copies and Flatpak can also install by themselves and apply the update after a restart.
 
 If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks its own random port (20000 to 48999) on first start and keeps it. Set the `PORT` environment variable to choose one yourself.
 

@@ -6,4 +6,13 @@ Exec=DropAir
 Icon=io.github.B1progame.DropAir
 Terminal=false
 Categories=Network;FileTransfer;
-StartupWMClass=DropAir
+StartupWMClass=io.github.B1progame.DropAir
+Actions=Window;Headless;
+
+[Desktop Action Window]
+Name=Open Drop Air window
+Exec=DropAir --window
+
+[Desktop Action Headless]
+Name=Start server only (no window)
+Exec=DropAir --headless

@@ -1,6 +1,6 @@
 app-id: io.github.B1progame.DropAir
 runtime: org.gnome.Platform
-runtime-version: '47'
+runtime-version: '50'
 sdk: org.gnome.Sdk
 command: DropAir
 finish-args:
@@ -9,12 +9,10 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # WebKitGTK shows a blank window on some graphics drivers without this
-  - --env=WEBKIT_DISABLE_DMABUF_RENDERER=1
+  # only the Downloads folder; other files are picked through the desktop's file portal
   - --filesystem=xdg-download
   # the tray icon
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --talk-name=org.freedesktop.Notifications
 modules:
   - name: dropair
     buildsystem: simple

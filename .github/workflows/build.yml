@@ -1,0 +1,284 @@
+name: Build, test and release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release when every job passes"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://b1progame.github.io/drop-air
+  APP_ID: io.github.B1progame.DropAir
+  # the last release before this one, for update tests
+  PREVIOUS: 2.0.15
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\rust\target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Version
+        shell: bash
+        run: echo "VERSION=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_ENV"
+      - name: Unit tests
+        working-directory: rust
+        run: cargo test --release
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build installer and portable ZIP
+        shell: pwsh
+        run: .\build.ps1 -Edition rust
+      - name: API test
+        run: python tools/test_api.py rust dist/rust/DropAir.exe
+      - name: Portable update test
+        run: python tools/test_update_windows.py dist/release/DropAir-$env:VERSION-portable.zip
+      - name: Window test
+        shell: pwsh
+        run: |
+          $env:DROP_AIR_UI_SELFTEST = "1"; $env:DROP_AIR_NO_UPDATE_CHECK = "1"; $env:DROP_AIR_NO_DISCOVERY = "1"
+          $env:DROP_AIR_DATA_DIR = "$env:RUNNER_TEMP\gui"; $env:PORT = "8776"
+          $p = Start-Process dist\rust\DropAir.exe -PassThru -RedirectStandardOutput gui.log
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Get-Content gui.log; throw "window test timed out" }
+          Get-Content gui.log
+          if (-not (Select-String -Path gui.log -Pattern "^selftest passed: 4 window cycles" -Quiet)) { throw "window test failed" }
+      - name: Fresh install and upgrade from the previous release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:PREVIOUS --pattern "DropAir-Setup-$env:PREVIOUS.exe" --dir old
+          $installed = "$env:ProgramFiles\DropAir\DropAir.exe"
+          function Install-DropAir($setup) {
+            $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+            if (-not $p.WaitForExit(180000)) { throw "installer timed out: $setup" }
+            if ($p.ExitCode -ne 0) { throw "installer failed: $($p.ExitCode)" }
+            Get-Process DropAir -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          function Get-DropAirVersion { (& $installed --version | Out-String).Trim() }
+          Install-DropAir "old\DropAir-Setup-$env:PREVIOUS.exe"
+          if ((Get-DropAirVersion) -ne "Drop Air $env:PREVIOUS") { throw "old install: $(Get-DropAirVersion)" }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\DropAir" | Out-Null
+          '{"device_name":"Keep me"}' | Set-Content "$env:LOCALAPPDATA\DropAir\settings.json"
+          Install-DropAir "dist\release\DropAir-Setup-$env:VERSION.exe"
+          if ((Get-DropAirVersion) -ne "Drop Air $env:VERSION") { throw "upgrade: $(Get-DropAirVersion)" }
+          if (-not (Select-String -Path "$env:LOCALAPPDATA\DropAir\settings.json" -Pattern "Keep me" -Quiet)) { throw "settings lost" }
+          Write-Output "ok: upgraded $env:PREVIOUS -> $env:VERSION, settings kept"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drop-air-windows
+          if-no-files-found: error
+          path: |
+            dist/release/DropAir-Setup-${{ env.VERSION }}.exe
+            dist/release/DropAir-${{ env.VERSION }}-portable.zip
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev \
+            flatpak flatpak-builder ostree weston xvfb openbox xdotool imagemagick dbus-x11 x11-utils
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Version and download of the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          gh release download "$PREVIOUS" --pattern '*.tar.gz' --pattern '*.flatpak' --dir old
+          mkdir -p old/bin && tar -xzf old/*.tar.gz -C old/bin --strip-components=1
+      - name: Unit tests
+        working-directory: rust
+        run: cargo test --release
+      - name: Build
+        working-directory: rust
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
+        run: cargo build --release
+      - name: Headless API test
+        run: python3 tools/test_api.py rust "$PWD/rust/target/release/DropAir"
+      - name: Updater tests, including the update from the previous release
+        run: python3 tools/test_update_linux.py rust/target/release/DropAir --from-release old/bin/DropAir
+      - name: Browsers get no window controls
+        run: bash tools/test_browser_view.sh "$PWD/rust/target/release/DropAir"
+
+      - name: Package tar.gz and .deb
+        run: |
+          out="DropAir-linux-x86_64-$VERSION"
+          mkdir "$out"
+          cp rust/target/release/DropAir linux/install.sh linux/uninstall.sh linux/drop-air.desktop linux/drop-air.png "$out/"
+          chmod +x "$out/DropAir" "$out/install.sh" "$out/uninstall.sh"
+          tar -czf "$out.tar.gz" "$out"
+          pkg="drop-air_${VERSION}_amd64"
+          install -Dm755 rust/target/release/DropAir "$pkg/usr/bin/DropAir"
+          install -Dm644 linux/drop-air.png "$pkg/usr/share/icons/hicolor/256x256/apps/drop-air.png"
+          mkdir -p "$pkg/usr/share/applications" "$pkg/DEBIAN"
+          sed "s|DROPAIR_EXEC|DropAir|" linux/drop-air.desktop > "$pkg/usr/share/applications/drop-air.desktop"
+          printf '%s\n' "Package: drop-air" "Version: $VERSION" "Section: net" "Priority: optional" "Architecture: amd64" \
+            "Maintainer: B1progame <195572463+B1progame@users.noreply.github.com>" \
+            "Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1" \
+            "Homepage: https://github.com/B1progame/drop-air" \
+            "Description: Send files and text across your Wi-Fi. No cloud." \
+            " Drop Air shares files, folders and text between the computers and phones on your local network." > "$pkg/DEBIAN/control"
+          dpkg-deb --build --root-owner-group "$pkg" "DropAir-linux-x86_64-$VERSION.deb"
+      - name: Signing key
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          echo "$FLATPAK_GPG_PRIVATE_KEY" | gpg --batch --import
+          keyid=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          test -n "$keyid"
+          # the committed public key must be the one that signs
+          gpg --export "$keyid" | cmp - linux/flatpak/dropair-repo.gpg
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"; echo "KEYID=$keyid" >> "$GITHUB_ENV"
+      - name: Build the signed Flatpak repository and bundle
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//50 org.gnome.Sdk//50
+          stage=linux/flatpak/stage
+          mkdir -p "$stage/libs"
+          cp rust/target/release/DropAir "$stage/"
+          cp linux/drop-air.png "$stage/icon.png"
+          cp linux/flatpak/*.desktop linux/flatpak/*.xml "$stage/"
+          grep -q "release version=\"$VERSION\"" "$stage/$APP_ID.metainfo.xml"
+          # libraries the GNOME runtime does not have; the tray library is loaded at run time, so list by name
+          for name in libayatana-appindicator3.so.1 libayatana-indicator3.so.7 libayatana-ido3-0.4.so.0 libdbusmenu-glib.so.4 libdbusmenu-gtk3.so.4 libxdo.so.3; do
+            cp -L "/usr/lib/x86_64-linux-gnu/$name" "$stage/libs/"
+          done
+          (cd linux/flatpak && flatpak-builder --user --force-clean --gpg-sign="$KEYID" --repo=repo build-dir $APP_ID.yml)
+          flatpak build-update-repo --gpg-sign="$KEYID" --title="Drop Air" --generate-static-deltas linux/flatpak/repo
+          flatpak build-bundle --repo-url="$SITE_URL/repo/" --gpg-keys=linux/flatpak/dropair-repo.gpg \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            linux/flatpak/repo "DropAir-linux-x86_64-$VERSION.flatpak" "$APP_ID"
+          bash tools/flatpak_site.sh linux/flatpak/repo linux/flatpak/dropair-repo.gpg site "$SITE_URL"
+      - name: Fresh Flatpak install
+        run: |
+          flatpak install --user -y "./DropAir-linux-x86_64-$VERSION.flatpak"
+          test "$(flatpak run $APP_ID --version)" = "Drop Air $VERSION"
+          flatpak run --command=sh $APP_ID -c '! ldd /app/bin/DropAir | grep "not found" && ! ldd /app/lib/*.so* | grep "not found"'
+
+      - name: Window test, X11
+        run: |
+          sudo apt-get install -y "./DropAir-linux-x86_64-$VERSION.deb"
+          test "$(DropAir --version)" = "Drop Air $VERSION"
+          bash tools/test_gui.sh x11 native env PORT=8780 DROP_AIR_UI_SELFTEST=1 DROP_AIR_NO_UPDATE_CHECK=1 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/gui-a DropAir
+      - name: Window test, Wayland
+        if: always() && env.VERSION != ''
+        run: bash tools/test_gui.sh wayland native env PORT=8781 DROP_AIR_UI_SELFTEST=1 DROP_AIR_NO_UPDATE_CHECK=1 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/gui-b DropAir
+      - name: Window test, Flatpak on X11
+        if: always() && env.VERSION != ''
+        run: bash tools/test_gui.sh x11 flatpak flatpak run --no-documents-portal --env=PORT=8782 --env=DROP_AIR_UI_SELFTEST=1 --env=DROP_AIR_NO_UPDATE_CHECK=1 --env=DROP_AIR_NO_DISCOVERY=1 $APP_ID
+      - name: Window test, Flatpak on Wayland
+        if: always() && env.VERSION != ''
+        run: bash tools/test_gui.sh wayland flatpak-wl flatpak run --no-documents-portal --env=PORT=8783 --env=DROP_AIR_UI_SELFTEST=1 --env=DROP_AIR_NO_UPDATE_CHECK=1 --env=DROP_AIR_NO_DISCOVERY=1 $APP_ID
+      - name: Mouse moving and resizing (X11)
+        if: always() && env.VERSION != ''
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" bash -c 'openbox >/dev/null 2>&1 & sleep 2; bash tools/test_drag_x11.sh /usr/bin/DropAir'
+
+      - name: Flatpak update through the portal
+        run: |
+          flatpak uninstall --user -y $APP_ID
+          bash tools/test_update_flatpak.sh linux/flatpak/repo linux/flatpak/build-dir linux/flatpak/dropair-repo.gpg "$KEYID"
+      - name: Flatpak migration from the previous bundle
+        run: bash tools/test_flatpak_migration.sh old/*.flatpak "DropAir-linux-x86_64-$VERSION.flatpak" "$VERSION"
+      - name: Performance, previous release and this one
+        run: |
+          xvfb-run -a bash tools/measure_linux.sh old/bin/DropAir "$PREVIOUS" | tee performance.txt
+          xvfb-run -a bash tools/measure_linux.sh rust/target/release/DropAir "$VERSION" | tee -a performance.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test-output
+          path: |
+            gui-*.png
+            gui-*.log
+            drag.log
+            weston-*.log
+            flatpak-update.log
+            performance.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drop-air-linux
+          if-no-files-found: error
+          path: |
+            DropAir-linux-x86_64-${{ env.VERSION }}.tar.gz
+            DropAir-linux-x86_64-${{ env.VERSION }}.deb
+            DropAir-linux-x86_64-${{ env.VERSION }}.flatpak
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.publish
+        with:
+          path: site
+
+  release:
+    if: inputs.publish
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drop-air-*
+          merge-multiple: true
+          path: assets
+      - name: Draft, verify, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          cd assets
+          find . -type f -exec mv -n {} . \;
+          files=("DropAir-Setup-$version.exe" "DropAir-$version-portable.zip" "DropAir-linux-x86_64-$version.tar.gz" \
+                 "DropAir-linux-x86_64-$version.deb" "DropAir-linux-x86_64-$version.flatpak")
+          for f in "${files[@]}"; do test -s "$f"; sha256sum "$f" > "$f.sha256"; done
+          cat ./*.sha256 > "SHA256SUMS-$version.txt"
+          ! gh release view "$version" >/dev/null 2>&1
+          gh release create "$version" --draft --target "$GITHUB_SHA" --title "Drop Air $version" \
+            --notes-file ../.github/release-notes.md "${files[@]}" ./*.sha256 "SHA256SUMS-$version.txt"
+          # what GitHub received must be what was tested
+          gh release view "$version" --json assets --jq '.assets[] | .digest + " " + .name' > uploaded.txt
+          for f in "${files[@]}"; do grep -qx "sha256:$(sha256sum "$f" | cut -d' ' -f1) $f" uploaded.txt; done
+          gh release edit "$version" --draft=false --latest
+      - id: pages
+        uses: actions/deploy-pages@v4
+      - name: The published repository installs
+        run: |
+          sudo apt-get update && sudo apt-get install -y flatpak
+          flatpak remote-add --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          ok=
+          for i in $(seq 1 20); do curl -sfI "$SITE_URL/dropair.flatpakref" && ok=1 && break; sleep 15; done
+          test -n "$ok"
+          flatpak install --user -y --from "$SITE_URL/dropair.flatpakref"
+          test "$(flatpak run $APP_ID --version)" = "Drop Air $version"
+          flatpak update --user -y $APP_ID

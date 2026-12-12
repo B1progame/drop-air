@@ -51,7 +51,19 @@ button:disabled{opacity:.55;cursor:default}
 .brand small{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
 .brand small::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted);transition:background .3s}
 .brand small.on::before,.brand small.ready::before{background:var(--ok)}
-nav{display:flex;gap:6px}
+nav{display:flex;gap:6px;align-items:center}
+/* ---------- title bar of the desktop window ---------- */
+:root[data-frame] .top{position:sticky;top:0;z-index:30;max-width:none;padding:10px 10px 10px 16px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);user-select:none;-webkit-user-select:none;cursor:default}
+.winctl{display:flex;gap:2px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
+.winctl button{display:grid;place-items:center;width:36px;height:34px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted);transition:background .18s,color .18s,transform .18s var(--spring)}
+.winctl button:hover{background:var(--raised-2);color:var(--ink)}
+.winctl button:active{transform:scale(.9)}
+.winctl button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.winctl svg{width:17px;height:17px}
+.winctl #winClose:hover{background:var(--danger);color:#fff}
+.has-update{position:relative}
+.has-update::after{content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.notes{max-height:180px;overflow:auto;white-space:pre-wrap;font:12px/1.5 inherit;color:var(--muted)}
 main{max-width:1120px;margin:0 auto;padding:0 20px 32px}
 
 /* ---------- controls ---------- */
