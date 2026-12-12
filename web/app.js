@@ -1190,13 +1190,22 @@ $("checkUpdate").onclick = async () => {
     const info = await api("/api/admin/update");
     $("updateText").textContent = info.message;
     $("installUpdate").hidden = !info.update_available;
+    $("installUpdate").textContent = info.flatpak ? "Download Flatpak" : "Install";
   } catch (error) { $("updateText").textContent = error.message; }
 };
 async function install() {
+  const button = $("installUpdate");
+  button.disabled = true;
+  $("checkUpdate").disabled = true;
   try {
     await api("/api/admin/update", { method: "POST" });
-    await watchUpdate();
+    const status = await watchUpdate();
+    if (status.error) report(new Error(status.error));
   } catch (error) { report(error); }
+  finally {
+    button.disabled = false;
+    $("checkUpdate").disabled = false;
+  }
 }
 $("installUpdate").onclick = install;
 $("switchRust").onclick = async () => {

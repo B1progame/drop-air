@@ -2,6 +2,8 @@ name: Linux build
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['rust/**', 'web/**', 'linux/**', 'tools/**', '.github/workflows/linux.yml']
   release:
     types: [published]
 
@@ -35,6 +37,7 @@ jobs:
       - name: Self-update test
         run: python3 tools/test_update_linux.py "$PWD/rust/target/release/DropAir"
       - name: Package
+        if: github.event_name != 'pull_request'
         run: |
           version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
           out="DropAir-linux-x86_64-$version"
@@ -70,6 +73,7 @@ jobs:
           sha256sum "DropAir-linux-x86_64-$version.deb" > "DropAir-linux-x86_64-$version.deb.sha256"
           echo "DEB=DropAir-linux-x86_64-$version.deb" >> "$GITHUB_ENV"
       - name: Flatpak bundle
+        if: github.event_name != 'pull_request'
         run: |
           version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
           sudo apt-get install -y flatpak flatpak-builder
@@ -97,6 +101,7 @@ jobs:
           sha256sum "DropAir-linux-x86_64-$version.flatpak" > "DropAir-linux-x86_64-$version.flatpak.sha256"
           echo "FLATPAK=DropAir-linux-x86_64-$version.flatpak" >> "$GITHUB_ENV"
       - name: Flatpak smoke test
+        if: github.event_name != 'pull_request'
         run: |
           flatpak run --env=PORT=8780 --env=DROP_AIR_NO_DISCOVERY=1 io.github.B1progame.DropAir --headless > flatpak.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8780/api/state > state.json && break; sleep 1; done
@@ -104,6 +109,7 @@ jobs:
           python3 -c "import json;d=json.load(open('state.json'));print('flatpak app answers, version', d.get('version') or d.get('app_version') or 'ok')"
           flatpak run --command=sh io.github.B1progame.DropAir -c 'ldconfig -p | grep -E "webkit2gtk-4.1|gtk-3|ayatana" ; ldd /app/bin/DropAir | grep "not found" || echo "all libraries found"'
       - name: Window tests (plain program, then Flatpak)
+        if: github.event_name != 'pull_request'
         run: |
           sudo apt-get install -y xvfb dbus-x11 imagemagick x11-utils
           cat > gui-test.sh <<'SCRIPT'
@@ -129,7 +135,7 @@ jobs:
           for f in procs-*.txt pages-*.txt gui-*.log; do echo "== $f"; cat $f || true; done
           for f in windows-8782.txt windows-8781.txt; do echo "== $f"; grep -i "drop" $f || echo "no Drop Air window"; done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: flatpak-window
           path: |
@@ -139,12 +145,14 @@ jobs:
             gui-*.log
             windows-*.txt
       - name: Install the .deb and start it
+        if: github.event_name != 'pull_request'
         run: |
           sudo apt-get install -y "./$DEB"
           DropAir --version
           test -f /usr/share/applications/drop-air.desktop
           sudo apt-get remove -y drop-air
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: drop-air-linux
           path: |

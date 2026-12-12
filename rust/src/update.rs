@@ -2,7 +2,8 @@
 //!
 //! Windows downloads the installer and starts it. Linux downloads the archive, checks its
 //! SHA-256 and replaces the running program (a user install), or installs the .deb through
-//! pkexec (a system install), then starts the new version.
+//! pkexec (a system install), then starts the new version. Flatpak downloads a verified
+//! bundle for installation by the host package manager, without escaping the sandbox.
 
 use crate::state::{lock, Store, UpdateStatus, VERSION};
 use crate::Ui;
@@ -58,7 +59,12 @@ fn asset_of(a: &Value) -> Option<Asset> {
     })
 }
 
-fn newest(releases: &Value, current: &str) -> Option<Release> {
+pub fn is_flatpak() -> bool {
+    cfg!(target_os = "linux")
+        && (std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").is_file())
+}
+
+fn newest_for(releases: &Value, current: &str, flatpak: bool) -> Option<Release> {
     releases
         .as_array()?
         .iter()
@@ -67,7 +73,10 @@ fn newest(releases: &Value, current: &str) -> Option<Release> {
             let version = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
             let assets = r["assets"].as_array()?;
             let find = |wanted: &dyn Fn(&str) -> bool| assets.iter().find(|a| a["name"].as_str().is_some_and(|n| wanted(&n.to_lowercase()))).and_then(asset_of);
-            let (main, deb) = if cfg!(windows) {
+            let (main, deb) = if flatpak {
+                let arch = std::env::consts::ARCH;
+                (find(&|n| n.contains("linux") && n.contains(arch) && n.ends_with(".flatpak"))?, None)
+            } else if cfg!(windows) {
                 (find(&|n| n.ends_with(".exe") && n.contains("setup"))?, None)
             } else {
                 (find(&|n| n.contains("linux") && n.ends_with(".tar.gz"))?, find(&|n| n.contains("linux") && n.ends_with(".deb")))
@@ -87,7 +96,7 @@ pub fn check() -> Result<Option<Release>, String> {
         .map_err(|e| e.to_string())?
         .into_json()
         .map_err(|e| e.to_string())?;
-    Ok(newest(&releases, VERSION))
+    Ok(newest_for(&releases, VERSION, is_flatpak()))
 }
 
 fn download(store: &Store, asset: &Asset, target: &Path) -> Result<(), String> {
@@ -118,12 +127,18 @@ fn update_folder() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
+enum UpdateOutcome {
+    Restart,
+    Manual(String),
+}
+
 #[cfg(windows)]
-fn download_and_run(store: &Store) -> Result<(), String> {
+fn download_and_run(store: &Store) -> Result<UpdateOutcome, String> {
     let release = check()?.ok_or("No update available.")?;
     let target = update_folder()?.join(&release.main.name);
     download(store, &release.main, &target)?;
-    crate::shell_open(&target)
+    crate::shell_open(&target)?;
+    Ok(UpdateOutcome::Restart)
 }
 
 #[cfg(not(windows))]
@@ -174,10 +189,52 @@ fn restart_later(exe: &Path) {
         .spawn();
 }
 
+/// Flatpak owns /app. Save a verified bundle in Downloads; never try apt or host
+/// execution. A remote-backed installation can instead update through Discover.
 #[cfg(not(windows))]
-fn download_and_run(store: &Store) -> Result<(), String> {
+fn prepare_flatpak(store: &Store, release: &Release) -> Result<UpdateOutcome, String> {
+    let asset = &release.main;
+    if asset.digest.len() != 64 || !asset.digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("The Flatpak release does not have a valid SHA-256 digest yet. Try again later.".into());
+    }
+    let downloads = std::env::var_os("DROP_AIR_DOWNLOAD_DIR").map(PathBuf::from)
+        .or_else(dirs::download_dir).ok_or("Could not locate the Downloads folder.")?;
+    std::fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
+    let staging = update_folder()?.join(&asset.name);
+    let result = (|| {
+        download(store, asset, &staging)?;
+        verify(asset, &staging)?;
+        let target = downloads.join(&asset.name);
+        // Never overwrite an unrelated file in the user's Downloads directory.
+        if target.exists() {
+            if sha256_hex(&target)? != asset.digest {
+                return Err("A different file with the same name already exists in Downloads. Move it and retry.".into());
+            }
+        } else {
+            let mut input = std::fs::File::open(&staging).map_err(|e| e.to_string())?;
+            let mut output = std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(&target).map_err(|e| e.to_string())?;
+            if let Err(e) = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all()) {
+                drop(output);
+                let _ = std::fs::remove_file(&target);
+                return Err(e.to_string());
+            }
+        }
+        Ok(UpdateOutcome::Manual(format!(
+            "Verified Flatpak saved in Downloads: {}. If your installation has an update repository, use Discover or flatpak update. Otherwise close Drop Air and install this bundle from your host terminal with: flatpak install --user --reinstall \"{}\" (use --system instead for system installations).",
+            asset.name, target.display())))
+    })();
+    let _ = std::fs::remove_file(&staging);
+    result
+}
+
+#[cfg(not(windows))]
+fn download_and_run(store: &Store) -> Result<UpdateOutcome, String> {
     use std::os::unix::fs::PermissionsExt;
     let release = check()?.ok_or("No update available.")?;
+    if is_flatpak() {
+        return prepare_flatpak(store, &release);
+    }
     let exe = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|e| e.to_string())?;
     let folder = update_folder()?;
     // A user install can replace its own program; a system install (/usr/bin) cannot.
@@ -196,7 +253,7 @@ fn download_and_run(store: &Store) -> Result<(), String> {
         let _ = std::fs::remove_file(&archive);
         result?;
         restart_later(&exe);
-        return Ok(());
+        return Ok(UpdateOutcome::Restart);
     }
     let _ = std::fs::remove_file(&fresh);
     if let Some(deb) = &release.deb {
@@ -211,11 +268,12 @@ fn download_and_run(store: &Store) -> Result<(), String> {
                 return Err("The installation was cancelled or failed.".into());
             }
             restart_later(&exe);
-            return Ok(());
+            return Ok(UpdateOutcome::Restart);
         }
     }
     // No way to install by itself here: show the page with the new files.
-    crate::open_with_system(&format!("https://github.com/B1progame/drop-air/releases/tag/{}", release.version)).map_err(|e| e.to_string())
+    crate::open_with_system(&format!("https://github.com/B1progame/drop-air/releases/tag/{}", release.version)).map_err(|e| e.to_string())?;
+    Ok(UpdateOutcome::Manual("Release page opened. Install the matching package manually; Drop Air has not been updated.".into()))
 }
 
 #[cfg(not(windows))]
@@ -232,10 +290,13 @@ pub fn start(store: Arc<Store>, ui: Ui) {
         *status = UpdateStatus { running: true, message: "Downloading the update…".into(), ..Default::default() };
     }
     std::thread::spawn(move || match download_and_run(&store) {
-        Ok(()) => {
+        Ok(UpdateOutcome::Restart) => {
             let message = if cfg!(windows) { "Starting the installer…" } else { "Restarting Drop Air…" };
             *lock(&store.update) = UpdateStatus { running: false, percent: 100, message: message.into(), error: String::new() };
             ui.quit_soon();
+        }
+        Ok(UpdateOutcome::Manual(message)) => {
+            *lock(&store.update) = UpdateStatus { running: false, percent: 100, message, error: String::new() };
         }
         Err(error) => {
             *lock(&store.update) = UpdateStatus { running: false, percent: 0, message: format!("Update failed: {error}"), error };
@@ -249,6 +310,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn flatpak_requires_a_matching_bundle_and_ignores_other_assets() {
+        let arch = std::env::consts::ARCH;
+        let asset = |name: String| json!({"name": name, "size": 1,
+            "browser_download_url": "https://github.com/B1progame/drop-air/releases/download/2.1.0/file"});
+        let releases = json!([
+            {"tag_name": "2.2.0", "assets": [asset(format!("DropAir-linux-{arch}-2.2.0.tar.gz"))]},
+            {"tag_name": "2.1.0", "assets": [asset(format!("DropAir-linux-{arch}-2.1.0.flatpak"))]},
+            {"tag_name": "2.0.0", "assets": [asset(format!("DropAir-linux-{arch}-2.0.0.flatpak"))]},
+        ]);
+        let release = newest_for(&releases, "2.0.0", true).unwrap();
+        assert_eq!(release.version, "2.1.0");
+        assert!(release.main.name.ends_with(".flatpak"));
+        assert!(release.deb.is_none());
+        assert!(newest_for(&releases, "2.1.0", true).is_none());
+    }
+
+    #[test]
     fn python_releases_are_never_offered_to_rust() {
         let asset = |v: &str| json!([{ "name": if cfg!(windows) { format!("DropAir-Setup-{v}.exe") } else { format!("DropAir-linux-x86_64-{v}.tar.gz") }, "size": 1,
             "browser_download_url": format!("https://github.com/B1progame/drop-air/releases/download/{v}/x.exe") }]);
@@ -257,8 +335,8 @@ mod tests {
             { "tag_name": "2.1.0", "assets": asset("2.1.0") },
             { "tag_name": "2.0.5", "assets": asset("2.0.5") },
         ]);
-        assert_eq!(newest(&releases, "2.0.0").unwrap().version, "2.1.0");
-        assert!(newest(&releases, "2.1.0").is_none());
-        assert!(newest(&releases, "1.0.0").unwrap().version.starts_with('2'));
+        assert_eq!(newest_for(&releases, "2.0.0", false).unwrap().version, "2.1.0");
+        assert!(newest_for(&releases, "2.1.0", false).is_none());
+        assert!(newest_for(&releases, "1.0.0", false).unwrap().version.starts_with('2'));
     }
 }

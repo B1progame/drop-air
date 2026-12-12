@@ -799,10 +799,11 @@ async fn update_info(ConnectInfo(address): Peer, headers: HeaderMap) -> Result<J
     let info = tokio::task::spawn_blocking(update::check).await.map_err(|e| fail(500, e.to_string()))?;
     let info = info.map_err(|e| fail(502, format!("Could not check for updates: {e}")))?;
     let message = match &info {
+        Some(release) if update::is_flatpak() => format!("Version {} is available. Update through Discover if a repository is configured, or download the verified Flatpak bundle.", release.version),
         Some(release) => format!("Version {} is available.", release.version),
         None => "Drop Air is up to date.".to_string(),
     };
-    Ok(Json(json!({ "update_available": info.is_some(), "message": message, "current_version": VERSION })))
+    Ok(Json(json!({ "update_available": info.is_some(), "message": message, "current_version": VERSION, "flatpak": update::is_flatpak() })))
 }
 
 async fn update_start(State(app): State<App>, ConnectInfo(address): Peer, headers: HeaderMap) -> Result<Json<Value>, ApiError> {

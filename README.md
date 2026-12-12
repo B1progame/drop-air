@@ -87,7 +87,7 @@ Pick one of the two files from the release:
 
 The menu entry has right-click actions: **Open Drop Air window** and **Start server only (no window)**. From a terminal, `DropAir --headless` runs only the server and prints the address to open in any browser (it does this on its own when there is no display, for example over SSH), and `DropAir --window` forces the window.
 
-Drop Air updates itself: the Update button downloads the new version, checks its checksum, replaces the program and restarts it. A `.deb` install asks for your password through the system dialog (pkexec) to install the new package. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`).
+For portable Linux installs, the Update button downloads the new version, checks its checksum, replaces the program and restarts it. A `.deb` install asks for your password through the system dialog (pkexec). Flatpak installations are managed by Flatpak, not by the application's executable updater. The in-app update button downloads a verified `.flatpak` bundle to Downloads and leaves Drop Air running. Close it before installing the bundle with `flatpak install --user --reinstall ./DropAir-linux-x86_64-<version>.flatpak` (use `--system` for system installs). If you installed from a configured Flatpak repository, prefer Discover or `flatpak update io.github.B1progame.DropAir`. No app data needs to be removed. If your firewall is on, allow the Drop Air port on your local network (for example `sudo ufw allow from 192.168.0.0/16`).
 
 If Windows Firewall asks, allow Drop Air on **private** networks. Each PC picks its own random port (20000 to 48999) on first start and keeps it. Set the `PORT` environment variable to choose one yourself.
 
