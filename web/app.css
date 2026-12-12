@@ -53,7 +53,7 @@ button:disabled{opacity:.55;cursor:default}
 .brand small.on::before,.brand small.ready::before{background:var(--ok)}
 nav{display:flex;gap:6px;align-items:center}
 /* ---------- title bar of the desktop window ---------- */
-:root[data-frame] .top{position:sticky;top:0;z-index:30;max-width:none;padding:10px 10px 10px 16px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);user-select:none;-webkit-user-select:none;cursor:default}
+:root[data-frame] .top{position:sticky;top:0;z-index:30;max-width:none;padding:10px 10px 10px 16px;background:var(--bg);user-select:none;-webkit-user-select:none;cursor:default}
 .winctl{display:flex;gap:2px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
 .winctl button{display:grid;place-items:center;width:36px;height:34px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted);transition:background .18s,color .18s,transform .18s var(--spring)}
 .winctl button:hover{background:var(--raised-2);color:var(--ink)}
