@@ -175,6 +175,7 @@ jobs:
             linux/flatpak/repo "DropAir-linux-x86_64-$VERSION.flatpak" "$APP_ID"
           bash tools/flatpak_site.sh linux/flatpak/repo linux/flatpak/dropair-repo.gpg site "$SITE_URL"
       - name: Fresh Flatpak install
+        id: fresh
         run: |
           flatpak install --user -y "./DropAir-linux-x86_64-$VERSION.flatpak"
           test "$(flatpak run $APP_ID --version)" = "Drop Air $VERSION"
@@ -186,16 +187,16 @@ jobs:
           test "$(DropAir --version)" = "Drop Air $VERSION"
           bash tools/test_gui.sh x11 native env PORT=8780 DROP_AIR_UI_SELFTEST=1 DROP_AIR_NO_UPDATE_CHECK=1 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/gui-a DropAir
       - name: Window test, Wayland
-        if: always() && env.VERSION != ''
+        if: always() && steps.fresh.outcome == 'success'
         run: bash tools/test_gui.sh wayland native env PORT=8781 DROP_AIR_UI_SELFTEST=1 DROP_AIR_NO_UPDATE_CHECK=1 DROP_AIR_NO_DISCOVERY=1 DROP_AIR_DATA_DIR=/tmp/gui-b DropAir
       - name: Window test, Flatpak on X11
-        if: always() && env.VERSION != ''
+        if: always() && steps.fresh.outcome == 'success'
         run: bash tools/test_gui.sh x11 flatpak flatpak run --no-documents-portal --env=PORT=8782 --env=DROP_AIR_UI_SELFTEST=1 --env=DROP_AIR_NO_UPDATE_CHECK=1 --env=DROP_AIR_NO_DISCOVERY=1 $APP_ID
       - name: Window test, Flatpak on Wayland
-        if: always() && env.VERSION != ''
+        if: always() && steps.fresh.outcome == 'success'
         run: bash tools/test_gui.sh wayland flatpak-wl flatpak run --no-documents-portal --env=PORT=8783 --env=DROP_AIR_UI_SELFTEST=1 --env=DROP_AIR_NO_UPDATE_CHECK=1 --env=DROP_AIR_NO_DISCOVERY=1 $APP_ID
       - name: Mouse moving and resizing (X11)
-        if: always() && env.VERSION != ''
+        if: always() && steps.fresh.outcome == 'success'
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" bash -c 'openbox >/dev/null 2>&1 & sleep 2; bash tools/test_drag_x11.sh /usr/bin/DropAir'
 
       - name: Flatpak update through the portal

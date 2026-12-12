@@ -423,7 +423,6 @@ fn install_deb(store: &Store, release: &Release) -> Result<Outcome, String> {
 /// Asks the Flatpak portal to update this app from the repository it was installed from.
 #[cfg(target_os = "linux")]
 mod portal {
-    use gio::prelude::*;
     use glib::variant::{ToVariant, Variant};
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -480,9 +479,9 @@ mod portal {
         call(PATH, NAME, "CreateUpdateMonitor", (options,).to_variant())?;
         call(&monitor, MONITOR, "Update", ("", HashMap::<String, Variant>::new()).to_variant())?;
 
-        let (late, quit) = (result.clone(), main_loop.clone());
+        // Give up after a while; a loop that ends without a result is reported as unfinished.
+        let quit = main_loop.clone();
         let timeout = glib::timeout_source_new(Duration::from_secs(15 * 60), None, glib::Priority::DEFAULT, move || {
-            late.borrow_mut().get_or_insert(Err("Flatpak did not finish the update.".into()));
             quit.quit();
             glib::ControlFlow::Break
         });
@@ -518,6 +517,15 @@ fn install_flatpak(_: &Arc<Store>, release: &Release) -> Result<Outcome, String>
     Err(format!("Flatpak updates only work on Linux ({}).", release.version))
 }
 
+#[cfg(windows)]
+fn run_installer(installer: &Path) -> Result<(), String> {
+    crate::shell_open(installer)
+}
+#[cfg(not(windows))]
+fn run_installer(_: &Path) -> Result<(), String> {
+    Err("The Windows installer only runs on Windows.".into())
+}
+
 fn install(store: &Arc<Store>) -> Result<(Outcome, String), String> {
     phase(store, "checking", "Checking…");
     let release = check(store, false)?.ok_or("No update available.")?;
@@ -525,7 +533,7 @@ fn install(store: &Arc<Store>) -> Result<(Outcome, String), String> {
         Install::WindowsSetup => {
             let installer = download(store, &release.asset, &temp_folder())?;
             phase(store, "installing", "Starting the installer…");
-            crate::shell_open(&installer).map(|_| Outcome::Installer)
+            run_installer(&installer).map(|_| Outcome::Installer)
         }
         Install::WindowsPortable => install_portable(store, &release, true),
         Install::LinuxPortable => install_portable(store, &release, false),
