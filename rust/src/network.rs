@@ -19,6 +19,21 @@ pub struct NetworkInterface {
 
 /// Choose the fastest interface with a known negotiated speed. Unknown-speed
 /// interfaces remain eligible when no adapter reports its speed.
+/// The chosen connection only limits traffic while it exists; an unplugged cable or
+/// switched-off Wi-Fi must not stop all sending.
+pub fn effective_mode(mode: &str) -> String {
+    effective(mode, &interfaces()).into()
+}
+
+fn effective<'a>(mode: &'a str, interfaces: &[NetworkInterface]) -> &'a str {
+    let present = match mode {
+        "ethernet" => interfaces.iter().any(|i| i.kind == InterfaceKind::Ethernet),
+        "wifi" => interfaces.iter().any(|i| i.kind == InterfaceKind::Wifi),
+        _ => false,
+    };
+    if present { mode } else { "auto" }
+}
+
 pub fn preferred_address(interfaces: &[NetworkInterface]) -> Option<Ipv4Addr> {
     interfaces.iter().max_by_key(|interface| (interface.kind != InterfaceKind::Other, interface.speed_bps.unwrap_or(0), interface.kind == InterfaceKind::Ethernet)).map(|interface| interface.address)
 }
@@ -129,6 +144,20 @@ mod tests {
         assert_eq!(windows_kind(6), InterfaceKind::Ethernet);
         assert_eq!(windows_kind(71), InterfaceKind::Wifi);
         assert_eq!(windows_kind(24), InterfaceKind::Other);
+    }
+
+    #[test]
+    fn a_missing_connection_falls_back_to_automatic() {
+        let wifi = [NetworkInterface {
+            name: "wlan".into(),
+            address: Ipv4Addr::new(192, 168, 1, 2),
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            kind: InterfaceKind::Wifi,
+            speed_bps: None,
+        }];
+        assert_eq!(effective("ethernet", &wifi), "auto");
+        assert_eq!(effective("wifi", &wifi), "wifi");
+        assert_eq!(effective("auto", &wifi), "auto");
     }
 
     #[test]

@@ -251,6 +251,7 @@ async fn api_state(State(app): State<App>, ConnectInfo(address): Peer, headers: 
         "session_key": key,
         "seconds_remaining": remaining,
         "public_url": store.public_url(),
+        "network_fallback": crate::network::effective_mode(&store.settings().network_mode) != store.settings().network_mode,
         "limit_bytes": settings.limit_bytes(),
         "limit_label": settings.limit_label(),
         "cleanup_minutes": settings.auto_cleanup_minutes,
@@ -637,11 +638,20 @@ async fn unblock(State(app): State<App>, ConnectInfo(address): Peer, headers: He
     Ok(ok())
 }
 
+/// The peer names its own fastest address, which may be on a network we are not on.
+/// Keep its path and keys, but use the address that just answered.
+fn reachable_share_url(share: &str, address: &str, port: u16) -> String {
+    match share.strip_prefix("http://").and_then(|rest| rest.split_once('/')) {
+        Some((_, path)) => format!("http://{address}:{port}/{path}"),
+        None => share.to_string(),
+    }
+}
+
 /// Forward a pairing call to another Drop Air host that discovery found.
 async fn relay(app: App, device: String, path: String, payload: Option<Value>) -> Result<Response, ApiError> {
     let peer = lock(&app.store.peers).get(&device).cloned().ok_or_else(|| fail(404, "That device is no longer nearby."))?;
     let destination = peer.address.parse::<std::net::Ipv4Addr>().map_err(|_| fail(502, "Invalid discovered address."))?;
-    if !crate::discovery::destination_allowed(destination, peer.port, &app.store.settings().network_mode) {
+    if !crate::discovery::destination_allowed(destination, peer.port, &crate::network::effective_mode(&app.store.settings().network_mode)) {
         return Err(fail(502, "The selected network is unavailable for that device."));
     }
     let url = format!("http://{}:{}{path}", peer.address, peer.port);
@@ -660,7 +670,10 @@ async fn relay(app: App, device: String, path: String, payload: Option<Value>) -
     .await
     .ok()
     .flatten();
-    let (status, body) = result.ok_or_else(|| fail(502, "Could not reach that device. Check Wi-Fi and Windows Firewall."))?;
+    let (status, mut body) = result.ok_or_else(|| fail(502, "Could not reach that device. Check Wi-Fi and Windows Firewall."))?;
+    if let Some(share) = body.get("share_url").and_then(Value::as_str) {
+        body["share_url"] = json!(reachable_share_url(share, &peer.address, peer.port));
+    }
     Ok((StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY), Json(body)).into_response())
 }
 
@@ -850,6 +863,12 @@ async fn update_status(State(app): State<App>, ConnectInfo(address): Peer, heade
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_peer_is_reached_at_the_address_discovery_used() {
+        let share = "http://192.168.188.20:47372/?k=abc&code=1";
+        assert_eq!(super::reachable_share_url(share, "169.254.200.48", 47372), "http://169.254.200.48:47372/?k=abc&code=1");
+    }
+
     use super::*;
 
     #[test]

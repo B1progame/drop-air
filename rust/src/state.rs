@@ -65,6 +65,11 @@ pub fn clean_device_name(value: &str) -> String {
     if name.is_empty() { "Drop Air device".into() } else { name }
 }
 
+/// Home networks, and the 169.254 addresses two PCs give themselves on a direct cable.
+fn pairable(address: IpAddr) -> bool {
+    matches!(address, IpAddr::V4(v4) if v4.is_private() || v4.is_link_local())
+}
+
 /// Turn an uploaded name into a plain Windows-safe file name, keeping Unicode.
 pub fn safe_file_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
@@ -74,6 +79,10 @@ pub fn safe_file_name(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim_start_matches(['.', ' ']).trim_end_matches(['.', ' ']);
     let mut name: String = trimmed.chars().take(180).collect();
+    // Linux limits a name to 255 bytes; leave room for " (1)" and temporary endings.
+    while name.len() > 230 {
+        name.pop();
+    }
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
@@ -453,7 +462,7 @@ impl Store {
     }
 
     pub fn public_url(&self) -> String {
-        let mode = self.settings().network_mode;
+        let mode = crate::network::effective_mode(&self.settings().network_mode);
         let address = if mode == "auto" { crate::network::preferred_address(&crate::network::interfaces()) } else {
             crate::network::interfaces().into_iter().find(|interface| match mode.as_str() {
                 "ethernet" => interface.kind == crate::network::InterfaceKind::Ethernet,
@@ -660,7 +669,7 @@ impl Store {
         if !valid_id {
             return Err((400, "invalid device"));
         }
-        if !matches!(address, IpAddr::V4(v4) if v4.is_private()) {
+        if !pairable(address) {
             return Err((400, "invalid network address"));
         }
         let address = address.to_string();
@@ -749,6 +758,19 @@ pub fn encode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_direct_cable_address_may_pair() {
+        assert!(pairable("169.254.200.48".parse().unwrap()));
+        assert!(pairable("192.168.1.5".parse().unwrap()));
+        assert!(!pairable("8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn long_names_fit_linux_file_systems() {
+        let name = safe_file_name(&"\u{6f22}".repeat(200));
+        assert!(name.len() <= 230 && !name.is_empty());
+    }
 
     #[test]
     fn existing_settings_keep_values_and_default_to_automatic_network() {

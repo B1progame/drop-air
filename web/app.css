@@ -269,6 +269,24 @@ progress{width:100%;height:6px;accent-color:var(--blue);margin-bottom:10px}
 dialog .toast{position:sticky;display:block;margin:12px auto 0}
 @keyframes toast{from{opacity:0;transform:translate(-50%,20px) scale(.9)}}
 
+.icon[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.speed{background:var(--panel);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:16px 18px;margin-bottom:14px}
+.speed-head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}
+.speed-head strong{font-size:24px;font-variant-numeric:tabular-nums}
+.speed-head span,.speed-axis,#speedLog .sub{color:var(--muted);font-size:12px}
+#speedGraph{display:block;width:100%;height:120px;fill:none}
+#speedGraph path{vector-effect:non-scaling-stroke}
+#speedGraph .grid{stroke:var(--line)}
+#speedGraph .line{stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+#speedGraph .area{fill:var(--glow);stroke:none}
+.speed-axis{display:flex;justify-content:space-between;margin-top:4px}
+#speedLog{list-style:none;margin:0;padding:0}
+#speedLog li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+#speedLog li:first-child{margin-top:12px}
+#speedLog .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#speedLog .sub{grid-row:2}
+#speedLog b{grid-column:2;grid-row:1/3;align-self:center;font-variant-numeric:tabular-nums}
+#speedLog i{grid-column:1/3;height:3px;border-radius:2px;background:var(--blue);margin-top:6px}
 @media (max-width:760px){
   .top,main{padding-left:12px;padding-right:12px}
   .radar{height:166px}

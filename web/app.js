@@ -438,7 +438,8 @@ function renderRequests() {
 
 function render() {
   const others = state.clients.filter(c => !c.ids.includes(clientId)).length;
-  $("status").textContent = !state.public_url ? ({ ethernet: "No Ethernet connection", wifi: "No Wi-Fi connection" })[state.settings?.network_mode] || "No network connection" : others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your network";
+  const missing = state.network_fallback && ({ ethernet: "Ethernet", wifi: "Wi-Fi" })[state.settings?.network_mode];
+  $("status").textContent = missing ? `${missing} not connected, using another network` : !state.public_url ? ({ ethernet: "No Ethernet connection", wifi: "No Wi-Fi connection" })[state.settings?.network_mode] || "No network connection" : others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your network";
   $("status").className = others ? "on" : "ready";
   $("settingsBtn").classList.toggle("has-update", !!state.update);
   $("limit").textContent = `Up to ${state.limit_label}`;
@@ -446,7 +447,7 @@ function render() {
   $("networkBtn").hidden = !state.admin || state.edition === "python";
   const networkLabel = ({ ethernet: "Ethernet only", wifi: "Wi-Fi only" })[state.settings?.network_mode] || "Automatic";
   $("networkBtn").title = $("networkBtn").ariaLabel = `Connection: ${networkLabel}. Click to switch.`;
-  $("networkBtn").querySelector("use").setAttribute("href", state.settings?.network_mode === "ethernet" ? "#i-ethernet" : "#i-wifi");
+  $("networkBtn").querySelector("use").setAttribute("href", ({ ethernet: "#i-ethernet", wifi: "#i-wifi" })[state.settings?.network_mode] || "#i-auto");
   $("allBtn").hidden = state.files.filter(f => !f.mine).length < 2;
   $("finalNotice").hidden = state.edition !== "python";
   $("switchRust").hidden = !state.admin;
@@ -633,7 +634,17 @@ function trustStore(deviceId, token) {
 }
 
 async function pairWith(device) {
-  if (peerLinks.has(device.id)) return peerLinks.get(device.id);
+  const cached = peerLinks.get(device.id);
+  if (cached) {
+    // The other PC changes its key every few minutes, so check an old link before using it.
+    if (Date.now() - cached.checked < 60000) return cached;
+    const params = new URLSearchParams({ k: cached.key });
+    if (cached.code) params.set("code", cached.code);
+    try {
+      if ((await fetch(`${cached.origin}/api/state?${params}`, { signal: AbortSignal.timeout(3000) })).ok) { cached.checked = Date.now(); return cached; }
+    } catch (_) {}
+    peerLinks.delete(device.id);
+  }
   const base = `/api/discovery/${device.id}/pair`;
   const body = { device_id: state.device_id, device_name: state.device_name, trust_token: trustStore(device.id) };
   const { request } = await api(base, { method: "POST", body });
@@ -643,7 +654,7 @@ async function pairWith(device) {
     const result = await api(`${base}/${request.id}`);
     if (result.decision === "accepted") {
       const url = new URL(result.share_url);
-      const link = { origin: url.origin, key: url.searchParams.get("k"), code: url.searchParams.get("code") || "" };
+      const link = { origin: url.origin, key: url.searchParams.get("k"), code: url.searchParams.get("code") || "", checked: Date.now() };
       peerLinks.set(device.id, link);
       if (result.trust_token) trustStore(device.id, result.trust_token);
       return link;
@@ -908,8 +919,19 @@ function pump() {
     const job = queue.shift();
     if (job.cancelled) continue;
     active++;
-    upload(job);
+    start(job);
   }
+}
+
+// A queued file may start long after its link was made.
+async function start(job) {
+  const { peer, devices } = job.route;
+  if (peer) {
+    try { Object.assign(peer, await pairWith(devices[0])); }
+    catch (error) { active--; finish(job, error.message, "bad"); return pump(); }
+  }
+  if (job.cancelled) { active--; return pump(); }
+  upload(job);
 }
 
 function finish(job, message, tone) {
@@ -927,6 +949,58 @@ function finish(job, message, tone) {
   setTimeout(() => job.row.remove(), wait + 300);
 }
 
+/* ---------- speed graph ---------- */
+// Measures what this device sends; the last 60 seconds are drawn, finished files are remembered.
+const speedSamples = Array(120).fill(0);
+const running = new Set();
+let speedLog = [];
+try { speedLog = JSON.parse(localStorage.getItem("dropAirSpeeds")) || []; } catch (_) {}
+
+function drawSpeed() {
+  const now = speedSamples[speedSamples.length - 1];
+  const top = Math.max(...speedSamples);
+  const step = 600 / (speedSamples.length - 1);
+  const line = speedSamples.map((value, i) => `${i ? "L" : "M"}${(i * step).toFixed(1)} ${(119 - (top ? value / top : 0) * 111).toFixed(1)}`).join("");
+  $("speedGraph").querySelector(".line").setAttribute("d", line);
+  $("speedGraph").querySelector(".area").setAttribute("d", `${line}L600 120L0 120Z`);
+  $("speedNow").textContent = `${human(now)}/s`;
+  $("speedPeak").textContent = top ? `Peak ${human(top)}/s` : "Nothing is being sent";
+  $("speedScale").textContent = top ? `Top of graph: ${human(top)}/s` : "";
+}
+
+function drawSpeedLog() {
+  const best = Math.max(1, ...speedLog.map(entry => entry.speed));
+  $("speedLog").replaceChildren(...speedLog.map(entry => {
+    const bar = el("i");
+    bar.style.width = `${entry.speed / best * 100}%`;
+    return el("li", {}, el("span", { className: "name", textContent: entry.name, title: entry.name }),
+      el("span", { className: "sub", textContent: `${human(entry.size)} to ${entry.to} · ${ago(entry.at)}` }),
+      el("b", { textContent: `${human(entry.speed)}/s` }), bar);
+  }));
+}
+
+function logSpeed(job) {
+  const seconds = Math.max((performance.now() - job.started) / 1000, .001);
+  speedLog = [{ name: relName(job.file), size: job.file.size, speed: job.file.size / seconds, to: job.route.devices.length ? namesOf(job.route.devices) : "everyone", at: Date.now() / 1000 }, ...speedLog].slice(0, 8);
+  try { localStorage.setItem("dropAirSpeeds", JSON.stringify(speedLog)); } catch (_) {}
+  if (!$("speedPanel").hidden) drawSpeedLog();
+}
+
+setInterval(() => {
+  speedSamples.shift();
+  speedSamples.push([...running].reduce((sum, job) => sum + (job.speed || 0), 0));
+  if (!$("speedPanel").hidden) drawSpeed();
+}, 500);
+
+function showSpeed(on) {
+  $("speedPanel").hidden = !on;
+  $("speedBtn").setAttribute("aria-pressed", on);
+  $("speedBtn").title = $("speedBtn").ariaLabel = on ? "Hide speed graph" : "Show speed graph";
+  try { localStorage.setItem("dropAirSpeedGraph", on ? "1" : ""); } catch (_) {}
+  if (on) { drawSpeed(); drawSpeedLog(); }
+}
+$("speedBtn").onclick = () => showSpeed($("speedPanel").hidden);
+
 function upload(job) {
   const { file, route } = job;
   const { peer, devices } = route;
@@ -940,21 +1014,27 @@ function upload(job) {
     xhr.setRequestHeader("X-Drop-Air-Key", key);
     xhr.setRequestHeader("X-Drop-Air-Code", encodeURIComponent(code));
   }
-  const samples = [[performance.now(), 0]];
+  job.started = performance.now();
+  running.add(job);
+  const samples = [[job.started, 0]];
   xhr.upload.onprogress = event => {
     const now = performance.now();
     samples.push([now, event.loaded]);
     while (samples.length > 2 && now - samples[0][0] > 3000) samples.shift();
     const speed = (event.loaded - samples[0][1]) / Math.max((now - samples[0][0]) / 1000, .001);
+    job.speed = speed;
     job.fill.style.transform = `scaleX(${file.size ? event.loaded / file.size : 1})`;
     job.sub.textContent = `${human(event.loaded)} of ${human(file.size)} · ${human(speed)}/s · ${speed ? duration((file.size - event.loaded) / speed) : "…"} left`;
   };
+  xhr.upload.onload = () => { job.speed = 0; };
   xhr.onloadend = () => {
     active--;
+    running.delete(job);
     let data = {};
     try { data = JSON.parse(xhr.responseText); } catch (_) {}
     if (xhr.status >= 200 && xhr.status < 300) {
-      finish(job, devices.length ? `Sent to ${namesOf(devices)}` : "Sent to everyone", "good");
+      logSpeed(job);
+      finish(job, devices.length ? `Sent to ${namesOf(devices)}` : state.peers.length ? "Shared here. Select the other PC to send it there" : "Sent to everyone", "good");
     }
     else {
       if (peer) peerLinks.delete(devices[0].id);
@@ -994,7 +1074,7 @@ window.addEventListener("drop", event => {
 // Text and pasted text go where "Send to" says, like files.
 async function sendText(text) {
   const wanted = await routes([...targets]);
-  if (!wanted.length) return;
+  if (!wanted.length) return false;
   launch(wanted.flatMap(route => route.devices));
   for (const { ids, devices, peer } of wanted) {
     if (!peer) {
@@ -1011,7 +1091,7 @@ async function sendText(text) {
 $("textForm").onsubmit = event => {
   event.preventDefault();
   const text = $("textInput").value;
-  if (text.trim()) sendText(text).then(() => { $("textInput").value = ""; }).catch(report);
+  if (text.trim()) sendText(text).then(sent => { if (sent !== false) $("textInput").value = ""; }).catch(report);
 };
 $("textInput").onkeydown = event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) $("textForm").requestSubmit(); };
 
@@ -1319,3 +1399,4 @@ $("switchRust").onclick = async () => {
   install();
 };
 refresh();
+try { if (localStorage.getItem("dropAirSpeedGraph")) showSpeed(true); } catch (_) {}

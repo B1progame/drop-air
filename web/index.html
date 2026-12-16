@@ -84,6 +84,8 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a7.5 7.5 0 0 1 10 0M10 16a3 3 0 0 1 4 0M12 19.5v.1"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M3 20h18M4 15l5-6 4 4 7-8"/></symbol>
   <symbol id="i-ethernet" viewBox="0 0 24 24"><path d="M5 3h14v11l-4 4v3H9v-3l-4-4zM9 3v5m3-5v5m3-5v5M9 18h6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
@@ -94,7 +96,8 @@
   <div class="brand"><img src="/assets/logo.png" alt="" width="34" height="34"><div><strong>Drop Air</strong><small id="status" role="status">Connecting…</small></div></div>
   <nav>
     <button class="icon" id="themeBtn" title="Change theme" aria-label="Change theme"><svg><use href="#i-theme"/></svg></button>
-    <button class="icon" id="networkBtn" title="Connection: automatic" aria-label="Connection: automatic" hidden><svg><use href="#i-wifi"/></svg></button>
+    <button class="icon" id="networkBtn" title="Connection: automatic" aria-label="Connection: automatic" hidden><svg><use href="#i-auto"/></svg></button>
+    <button class="icon" id="speedBtn" title="Show speed graph" aria-label="Show speed graph" aria-pressed="false"><svg><use href="#i-speed"/></svg></button>
     <button class="icon" id="qrBtn" title="Connect a device" aria-label="Connect a device"><svg><use href="#i-qr"/></svg></button>
     <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings" hidden><svg><use href="#i-gear"/></svg></button>
     <div class="winctl" id="winctl" hidden>
@@ -116,6 +119,13 @@
     <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="nodes" id="nodes"></div>
     <p class="radar-hint" id="radarHint"></p>
+  </section>
+
+  <section class="speed" id="speedPanel" aria-label="Transfer speed" hidden>
+    <div class="speed-head"><strong id="speedNow">0 B/s</strong><span id="speedPeak">Nothing is being sent</span></div>
+    <svg id="speedGraph" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Sending speed over the last 60 seconds"><path class="grid" d="M0 8H600M0 64H600M0 119H600"/><path class="area"/><path class="line"/></svg>
+    <div class="speed-axis"><span>60 s ago</span><span id="speedScale"></span><span>now</span></div>
+    <ul id="speedLog"></ul>
   </section>
 
   <div class="tabs" role="tablist" data-tab="send">

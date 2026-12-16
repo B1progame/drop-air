@@ -96,13 +96,13 @@ fn is_local_address(ip: Ipv4Addr, interfaces: &[crate::network::NetworkInterface
     interfaces.iter().any(|interface| interface.address == ip)
 }
 
-// Re-evaluate peer selection when a link renegotiates or its subnet changes,
-// even if its IPv4 address remains the same.
-fn interface_snapshot(mode: &str) -> Vec<(String, Ipv4Addr, Ipv4Addr, String, Option<u64>)> {
+// Re-evaluate peer selection when an address or subnet changes. Link speed is left out:
+// Wi-Fi changes it all the time and every restart drops the list of nearby PCs.
+fn interface_snapshot(mode: &str) -> Vec<(String, Ipv4Addr, Ipv4Addr, String)> {
     let mut snapshot: Vec<_> = crate::network::interfaces()
         .into_iter()
         .filter(|interface| allowed_interface(interface, mode))
-        .map(|interface| (interface.name, interface.address, interface.netmask, format!("{:?}", interface.kind), interface.speed_bps))
+        .map(|interface| (interface.name, interface.address, interface.netmask, format!("{:?}", interface.kind)))
         .collect();
     snapshot.sort();
     snapshot
@@ -194,7 +194,7 @@ pub fn start(store: Arc<Store>) {
 fn run(store: &Arc<Store>) -> Result<(), mdns_sd::Error> {
     let daemon = ServiceDaemon::new()?;
     let events = daemon.browse(SERVICE)?;
-    let mode = store.settings().network_mode;
+    let mode = crate::network::effective_mode(&store.settings().network_mode);
     let address = addresses(&mode);
     let interface_state = interface_snapshot(&mode);
     let mut registered: Option<(String, String)> = None;
@@ -260,7 +260,7 @@ fn handle(store: &Arc<Store>, event: ServiceEvent) {
                 && device_id.bytes().all(|b| b.is_ascii_hexdigit())
                 && device_id != store.device_id
                 && info.get_port() >= 1024;
-            let mode = store.settings().network_mode;
+            let mode = crate::network::effective_mode(&store.settings().network_mode);
             let all_interfaces = crate::network::interfaces();
             let local: Vec<_> = all_interfaces.iter()
                 .filter(|interface| allowed_interface(interface, &mode))
@@ -325,7 +325,7 @@ fn handle(store: &Arc<Store>, event: ServiceEvent) {
                                 if peer.fullname == fullname
                                     && peer.port == port
                                     && peer.discovery_generation == generation
-                                    && store.settings().network_mode == mode
+                                    && crate::network::effective_mode(&store.settings().network_mode) == mode
                                 {
                                     peer.address = address.to_string();
                                     peer.transports = vec![transport_for(
