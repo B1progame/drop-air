@@ -110,6 +110,8 @@ jobs:
           version=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
           echo "VERSION=$version" >> "$GITHUB_ENV"
           gh release download "$PREVIOUS" --pattern '*.tar.gz' --pattern '*.flatpak' --dir old
+          # 2.0.15 and older cannot update their Flatpak themselves; the move from it stays tested
+          gh release download 2.0.15 --pattern '*.flatpak' --dir old215
           mkdir -p old/bin && tar -xzf old/*.tar.gz -C old/bin --strip-components=1
       - name: Unit tests
         working-directory: rust
@@ -205,8 +207,11 @@ jobs:
         run: |
           flatpak uninstall --user -y $APP_ID
           bash tools/test_update_flatpak.sh linux/flatpak/repo linux/flatpak/build-dir linux/flatpak/dropair-repo.gpg "$KEYID"
-      - name: Flatpak migration from the previous bundle
-        run: bash tools/test_flatpak_migration.sh old/*.flatpak "DropAir-linux-x86_64-$VERSION.flatpak" "$VERSION"
+      - name: Flatpak migration from older bundles
+        run: |
+          for bundle in old215/*.flatpak old/*.flatpak; do
+            bash tools/test_flatpak_migration.sh "$bundle" "DropAir-linux-x86_64-$VERSION.flatpak" "$VERSION"
+          done
       - name: Performance, previous release and this one
         run: |
           xvfb-run -a bash tools/measure_linux.sh old/bin/DropAir "$PREVIOUS" | tee performance.txt
