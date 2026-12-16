@@ -203,6 +203,12 @@ try:
         server, copy, folder = start(old, name="from-old")
         call("POST", "/api/admin/update")
         check("old release: replaced itself with the new program", wait(lambda: copy.read_bytes() == program.read_bytes(), 60))
+        # Releases since 2.0.16 wait for "Restart now"; older ones restart by themselves.
+        try:
+            if wait(lambda: call("GET", "/api/admin/update/status")[1].get("phase") == "ready", 10):
+                call("POST", "/api/admin/update/restart")
+        except OSError:
+            pass
         new_version = subprocess.run([str(program), "--version"], capture_output=True, text=True).stdout.split()[-1]
         check("old release: the new version runs afterwards",
               wait(lambda: server.poll() is not None and call("GET", "/api/state")[1].get("version") == new_version, 40),
