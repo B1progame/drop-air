@@ -66,6 +66,19 @@ try:
     check("edition reported", state["edition"] == edition)
     key = state["session_key"]
 
+    if edition == "rust":
+        check("network mode defaults to automatic", state["settings"]["network_mode"] == "auto")
+        for mode in ("ethernet", "wifi", "auto"):
+            status, _, body = call("POST", "/api/settings", {"network_mode": mode})
+            check(f"network mode accepts {mode}", status == 200 and json.loads(body)["settings"]["network_mode"] == mode, body)
+            state = json.loads(call("GET", "/api/state")[2])
+            check(f"network mode {mode} persists in state", state["settings"]["network_mode"] == mode)
+        status, _, _ = call("POST", "/api/settings", {"network_mode": "invalid"})
+        check("invalid network mode rejected", status == 400, status)
+        status, _, _ = call("POST", f"/api/settings?k={key}", {"network_mode": "wifi"}, host=LAN)
+        check("remote client cannot change network mode", status == 403, status)
+        check("rejected changes leave mode unchanged", json.loads(call("GET", "/api/state")[2])["settings"]["network_mode"] == "auto")
+
     for path, kind in [("/", "text/html"), ("/assets/app.js", "text/javascript"), ("/assets/app.css", "text/css"),
                        ("/assets/logo.png", "image/png"), ("/qr.svg", "image/svg+xml")]:
         status, headers, content = call("GET", path)

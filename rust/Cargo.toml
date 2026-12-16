@@ -1,6 +1,6 @@
 [package]
 name = "dropair"
-version = "2.0.16"
+version = "2.0.17"
 edition = "2021"
 
 [[bin]]
@@ -30,7 +30,7 @@ wry = "0.58.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis"] }
 
 [target.'cfg(not(windows))'.dependencies]
 flate2 = "1"

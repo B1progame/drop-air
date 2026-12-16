@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -116,6 +116,7 @@ pub struct Settings {
     pub launch_browser_on_start: bool,
     pub device_name: String,
     pub discoverable: bool,
+    pub network_mode: String,
     /// minutes hidden in the tray before sharing turns off; 0 = never
     pub tray_sleep_minutes: u64,
     /// look for new versions on GitHub
@@ -135,6 +136,7 @@ impl Default for Settings {
             launch_browser_on_start: true,
             device_name: "Drop Air device".into(),
             discoverable: false,
+            network_mode: "auto".into(),
             tray_sleep_minutes: 10,
             auto_update_check: true,
             auto_update_install: false,
@@ -246,6 +248,8 @@ pub struct Peer {
     pub transports: Vec<&'static str>,
     #[serde(skip)]
     pub fullname: String,
+    #[serde(skip)]
+    pub discovery_generation: u64,
 }
 
 #[derive(Clone, Serialize, Default)]
@@ -449,7 +453,16 @@ impl Store {
     }
 
     pub fn public_url(&self) -> String {
-        let mut url = format!("http://{}:{}/?k={}", lan_ip(), self.port(), self.session().0);
+        let mode = self.settings().network_mode;
+        let address = if mode == "auto" { crate::network::preferred_address(&crate::network::interfaces()) } else {
+            crate::network::interfaces().into_iter().find(|interface| match mode.as_str() {
+                "ethernet" => interface.kind == crate::network::InterfaceKind::Ethernet,
+                "wifi" => interface.kind == crate::network::InterfaceKind::Wifi,
+                _ => false,
+            }).map(|interface| interface.address)
+        };
+        let Some(address) = address else { return String::new(); };
+        let mut url = format!("http://{}:{}/?k={}", address, self.port(), self.session().0);
         let code = self.settings().access_code;
         if !code.is_empty() {
             url.push_str("&code=");
@@ -733,51 +746,20 @@ pub fn encode(value: &str) -> String {
     percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
-/// The address phones on the same Wi-Fi can reach, skipping VPN and virtual adapters.
-pub fn lan_ip() -> Ipv4Addr {
-    const SKIP: [&str; 24] = [
-        "vpn", "wireguard", "tunnel", "tun", "tap", "wintun", "tailscale", "zerotier", "hamachi", "nordlynx", "mullvad",
-        "surfshark", "proton", "warp", "vmware", "virtualbox", "hyper-v", "vethernet", "default switch", "wsl", "docker",
-        "loopback", "bluetooth", "wi-fi direct",
-    ];
-    let routed = UdpSocket::bind("0.0.0.0:0")
-        .and_then(|s| {
-            s.connect("192.0.2.1:9")?;
-            s.local_addr()
-        })
-        .ok()
-        .and_then(|a| match a.ip() {
-            IpAddr::V4(v4) => Some(v4),
-            _ => None,
-        });
-    let candidates: Vec<(Ipv4Addr, bool)> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|interface| {
-            let IpAddr::V4(ip) = interface.ip() else { return None };
-            let label = interface.name.to_lowercase();
-            if !ip.is_private() || SKIP.iter().any(|marker| label.contains(marker)) {
-                return None;
-            }
-            let wifi = ["wi-fi", "wifi", "wlan", "wireless"].iter().any(|m| label.contains(m));
-            Some((ip, wifi))
-        })
-        .collect();
-    if let Some(ip) = routed.filter(|ip| candidates.iter().any(|c| c.0 == *ip)) {
-        return ip;
-    }
-    candidates
-        .iter()
-        .find(|c| c.1)
-        .or_else(|| candidates.first())
-        .map(|c| c.0)
-        .or_else(|| routed.filter(Ipv4Addr::is_private))
-        .unwrap_or(Ipv4Addr::LOCALHOST)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_settings_keep_values_and_default_to_automatic_network() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"device_name":"Existing device","discoverable":true,"max_upload_gb":42.0}"#,
+        ).unwrap();
+        assert_eq!(settings.device_name, "Existing device");
+        assert!(settings.discoverable);
+        assert_eq!(settings.max_upload_gb, 42.0);
+        assert_eq!(settings.network_mode, "auto");
+    }
 
     #[test]
     fn folder_paths_stay_inside_the_upload_folder() {

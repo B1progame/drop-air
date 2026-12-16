@@ -544,7 +544,18 @@ async fn save_settings(State(app): State<App>, ConnectInfo(address): Peer, heade
     if let Some(value) = payload["discoverable"].as_bool() {
         settings.discoverable = value;
     }
+    let mut network_changed = false;
+    if let Some(value) = payload.get("network_mode") {
+        let mode = value.as_str().filter(|mode| matches!(*mode, "auto" | "ethernet" | "wifi"))
+            .ok_or_else(|| fail(400, "network_mode must be auto, ethernet or wifi"))?;
+        network_changed = settings.network_mode != mode;
+        settings.network_mode = mode.to_string();
+    }
     app.store.save_settings(settings.clone()).map_err(|_| fail(500, "Settings could not be saved to disk."))?;
+    if network_changed {
+        lock(&app.store.peers).clear();
+        *lock(&app.store.rediscover) = true;
+    }
     app.store.cleanup();
     Ok(Json(json!({ "ok": true, "settings": settings })))
 }
@@ -629,6 +640,10 @@ async fn unblock(State(app): State<App>, ConnectInfo(address): Peer, headers: He
 /// Forward a pairing call to another Drop Air host that discovery found.
 async fn relay(app: App, device: String, path: String, payload: Option<Value>) -> Result<Response, ApiError> {
     let peer = lock(&app.store.peers).get(&device).cloned().ok_or_else(|| fail(404, "That device is no longer nearby."))?;
+    let destination = peer.address.parse::<std::net::Ipv4Addr>().map_err(|_| fail(502, "Invalid discovered address."))?;
+    if !crate::discovery::destination_allowed(destination, peer.port, &app.store.settings().network_mode) {
+        return Err(fail(502, "The selected network is unavailable for that device."));
+    }
     let url = format!("http://{}:{}{path}", peer.address, peer.port);
     let result = tokio::task::spawn_blocking(move || {
         let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(4)).redirects(0).build();

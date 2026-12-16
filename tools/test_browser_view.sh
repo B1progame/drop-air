@@ -11,6 +11,6 @@ for url in "http://127.0.0.1:$PORT/" "$(sed -n 2p browser-server.log)"; do
   google-chrome --headless=new --disable-gpu --no-sandbox --virtual-time-budget=9000 --dump-dom "$url" > dom.html 2>/dev/null
   grep -q 'id="winctl" hidden' dom.html
   ! grep -q 'data-frame' <(grep -o '<html[^>]*>' dom.html)
-  grep -q 'Ready on your Wi-Fi\|connected' dom.html
+  grep -q 'Ready on your network\|connected\|Selected network unavailable' dom.html
   echo "ok   no window controls for a browser at ${url%%\?*}"
 done

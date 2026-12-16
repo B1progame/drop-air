@@ -3,6 +3,7 @@
 
 mod desktop;
 mod discovery;
+mod network;
 mod server;
 mod state;
 mod update;
@@ -109,13 +110,25 @@ fn port_candidates(data_dir: &Path) -> Vec<u16> {
     saved.into_iter().chain(random).collect()
 }
 
+/// A listening socket with large buffers, so one wired connection can fill a fast link
+/// (the operating system may lower the sizes). Must run inside the Tokio runtime.
+fn listener_on(port: u16) -> std::io::Result<tokio::net::TcpListener> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    #[cfg(not(windows))]
+    socket.set_reuseaddr(true)?;
+    let _ = socket.set_recv_buffer_size(4 * 1024 * 1024);
+    let _ = socket.set_send_buffer_size(4 * 1024 * 1024);
+    socket.bind(std::net::SocketAddr::from(([0, 0, 0, 0], port)))?;
+    socket.listen(1024)
+}
+
 fn serve(store: Arc<Store>, ui: Ui) -> std::io::Result<tokio::runtime::Runtime> {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let candidates = port_candidates(&store.data_dir);
     let listener = runtime.block_on(async {
         let mut last = std::io::Error::other("no free port");
         for port in candidates {
-            match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+            match listener_on(port) {
                 Ok(listener) => return Ok(listener),
                 Err(error) => last = error,
             }

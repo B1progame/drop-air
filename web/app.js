@@ -358,7 +358,7 @@ function fileRow(file) {
     el("div", { className: "meta" }, el("span", { className: "name", textContent: file.name, title: file.name }),
       el("span", { className: "sub", textContent: `${human(file.size)} · ${ago(file.modified)}${who}` })),
     el("div", { className: "actions" }, file.mine ? null : get,
-      file.mine ? null : iconButton("copy", "Copy download link", () => copy(new URL(url, state.public_url).href), "copy-link"),
+      file.mine || !state.public_url ? null : iconButton("copy", "Copy download link", () => copy(new URL(url, state.public_url).href), "copy-link"),
       trash(`Delete ${file.name}`, `/api/files/${pathPart(file.name)}`)));
   return markNew(row, seen.files, `${file.name}|${file.modified}`, file);
 }
@@ -438,19 +438,29 @@ function renderRequests() {
 
 function render() {
   const others = state.clients.filter(c => !c.ids.includes(clientId)).length;
-  $("status").textContent = others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your Wi-Fi";
+  $("status").textContent = !state.public_url ? "Selected network unavailable" : others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your network";
   $("status").className = others ? "on" : "ready";
   $("settingsBtn").classList.toggle("has-update", !!state.update);
   $("limit").textContent = `Up to ${state.limit_label}`;
   $("settingsBtn").hidden = $("folderBtn").hidden = !state.admin;
+  $("networkBtn").hidden = !state.admin || state.edition === "python";
+  const networkLabel = ({ ethernet: "Ethernet only", wifi: "Wi-Fi only" })[state.settings?.network_mode] || "Automatic";
+  $("networkBtn").title = $("networkBtn").ariaLabel = `Connection: ${networkLabel}. Click to switch.`;
+  $("networkBtn").querySelector("use").setAttribute("href", state.settings?.network_mode === "ethernet" ? "#i-ethernet" : "#i-wifi");
   $("allBtn").hidden = state.files.filter(f => !f.mine).length < 2;
   $("finalNotice").hidden = state.edition !== "python";
   $("switchRust").hidden = !state.admin;
-  $("shareUrl").textContent = state.public_url;
+  $("shareUrl").textContent = state.public_url || "No address is available for the selected connection.";
+  $("copyLink").disabled = !state.public_url;
+  $("qrImage").hidden = !state.public_url;
+  $("qrHelp").textContent = state.public_url ? "Scan with a device on the same network." : "Connect the selected network or switch connections.";
+  $("qrTimer").hidden = !state.public_url;
   const left = state.seconds_remaining;
   $("qrTimer").textContent = `New code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-  const qr = `/qr.svg?url=${encodeURIComponent(state.public_url)}`;
-  if ($("qrImage").getAttribute("src") !== qr) $("qrImage").src = qr;
+  if (state.public_url) {
+    const qr = `/qr.svg?url=${encodeURIComponent(state.public_url)}`;
+    if ($("qrImage").getAttribute("src") !== qr) $("qrImage").src = qr;
+  } else $("qrImage").removeAttribute("src");
   renderRadar();
   renderLists();
   renderRequests();
@@ -1091,6 +1101,15 @@ function setTheme(theme) {
 }
 const currentTheme = () => document.documentElement.dataset.theme === "light" ? "light" : "dark";
 $("themeBtn").onclick = () => setTheme(currentTheme() === "dark" ? "light" : "dark");
+$("networkBtn").onclick = async () => {
+  const mode = ({ auto: "ethernet", ethernet: "wifi", wifi: "auto" })[state.settings?.network_mode] || "ethernet";
+  try {
+    await api("/api/settings", { method: "POST", body: { network_mode: mode } });
+    peerLinks.clear();
+    toast(({ ethernet: "Ethernet only", wifi: "Wi-Fi only", auto: "Automatic" })[mode]);
+    await refresh();
+  } catch (error) { report(error); }
+};
 document.querySelectorAll("[data-theme-value]").forEach(button => { button.onclick = () => setTheme(button.dataset.themeValue); });
 document.querySelectorAll("[data-close]").forEach(button => { button.onclick = () => closeDialog(button.closest("dialog")); });
 document.querySelectorAll("dialog:not(#confirmDialog)").forEach(dialog => {
