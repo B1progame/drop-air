@@ -73,8 +73,10 @@ fn metadata(interface: &if_addrs::Interface) -> (InterfaceKind, Option<u64>) {
     if unsafe { GetIfEntry2(&mut row) } != 0 {
         return (InterfaceKind::Other, None);
     }
-    // IANA ifType: ethernetCsmacd (6), ieee80211 (71).
-    let kind = windows_kind(row.Type);
+    // IANA ifType: ethernetCsmacd (6), ieee80211 (71). VirtualBox, VMware and Hyper-V adapters
+    // claim to be Ethernet too; only a real network card (bit 0, HardwareInterface) counts.
+    let hardware = row.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
+    let kind = if hardware { windows_kind(row.Type) } else { InterfaceKind::Other };
     let speed = row.TransmitLinkSpeed.min(row.ReceiveLinkSpeed);
     (kind, (speed > 0 && speed != u64::MAX).then_some(speed))
 }
@@ -85,7 +87,7 @@ fn metadata(interface: &if_addrs::Interface) -> (InterfaceKind, Option<u64>) {
     let base = Path::new("/sys/class/net").join(&interface.name);
     let kind = if base.join("wireless").exists() || base.join("phy80211").exists() {
         InterfaceKind::Wifi
-    } else if std::fs::read_to_string(base.join("type"))
+    } else if base.join("device").exists() && std::fs::read_to_string(base.join("type"))
         .ok()
         .as_deref()
         .map(str::trim)

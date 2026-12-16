@@ -19,7 +19,7 @@ env:
   SITE_URL: https://b1progame.github.io/drop-air
   APP_ID: io.github.B1progame.DropAir
   # the last release before this one, for update tests
-  PREVIOUS: 2.0.16
+  PREVIOUS: 2.0.17
 
 jobs:
   windows:

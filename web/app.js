@@ -438,7 +438,7 @@ function renderRequests() {
 
 function render() {
   const others = state.clients.filter(c => !c.ids.includes(clientId)).length;
-  $("status").textContent = !state.public_url ? "Selected network unavailable" : others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your network";
+  $("status").textContent = !state.public_url ? ({ ethernet: "No Ethernet connection", wifi: "No Wi-Fi connection" })[state.settings?.network_mode] || "No network connection" : others ? `${others} device${others > 1 ? "s" : ""} connected` : "Ready on your network";
   $("status").className = others ? "on" : "ready";
   $("settingsBtn").classList.toggle("has-update", !!state.update);
   $("limit").textContent = `Up to ${state.limit_label}`;
